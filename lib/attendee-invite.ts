@@ -1,7 +1,7 @@
 import { aresEmail, emailButton, emailNotice, emailParagraph, emailSteps } from "@/lib/email-layout"
-import { sendEmail } from "@/lib/mailer"
+import { SITE_URL, sendLoggedEmail } from "@/lib/mailer"
 import { getRegistrationFee } from "@/lib/payments"
-import { GENERAL_REGISTRATION_OPENS_AT, REGISTRATION_OPENS_AT } from "@/lib/registration-opening"
+import { GENERAL_REGISTRATION_OPENS_AT, PRE_REGISTRATION_DATES } from "@/lib/registration-opening"
 import { createSupabaseAdmin } from "@/lib/supabase-server"
 import { UNPAID_WINDOW } from "@/lib/unpaid-rule"
 
@@ -9,7 +9,6 @@ import { UNPAID_WINDOW } from "@/lib/unpaid-rule"
 // first. Each address is emailed once; `invited_at` on the attendee list remembers who got it.
 
 const TABLE = "ares_2025_attendees"
-const SITE_URL = (process.env.NEXT_PUBLIC_BASE_URL || "https://asianrealestatesummit.com").replace(/\/$/, "")
 const REGISTRATION_URL = `${SITE_URL}/registration`
 
 /** How many emails one request sends. Small, so a request always finishes in time. */
@@ -21,49 +20,55 @@ const when = (iso: string) =>
     .replace(" at ", ", ")
 
 export function inviteEmail(fee: number | null) {
-  const opens = when(REGISTRATION_OPENS_AT)
   const general = when(GENERAL_REGISTRATION_OPENS_AT)
   const feeText = fee === null ? null : `₱${fee.toLocaleString("en-PH")}`
-  const subject = "ARES 2027: you register first"
+  const subject = "You are eligible for the ARES 2027 Pre-registration"
   const text = [
     "Hi,",
     "",
-    "Thank you for joining us at ARES 2025. Because you were with us, you get to register for ARES 2027 before everyone else.",
+    "Thank you for being part of ARES 2025.",
     "",
-    `Pre-registration for ARES 2025 attendees opens ${opens} (Philippine time).`,
-    `General registration opens ${general}, first come, first served, so please register early to be sure of your slot.`,
+    "You are eligible to register for the Pre-registration of ARES 2027.",
+    "",
+    `Pre-registration: ${PRE_REGISTRATION_DATES}, for ARES 2025 attendees only.`,
+    `General registration opens ${general}, first come, first served.`,
     "",
     "Register here with your LR email:",
     REGISTRATION_URL,
     "",
-    feeText ? `The registration fee is ${feeText} per person.` : null,
-    `After registering, please pay and upload your receipt within ${UNPAID_WINDOW} to keep your slot.`,
+    "YOUR SLOT IS CONFIRMED ONLY AFTER PAYMENT.",
+    `Registering does not secure your slot yet. Please pay ${feeText ? `the registration fee of ${feeText} per person` : "the registration fee"} and upload your receipt within ${UNPAID_WINDOW} of registering. Unpaid registrations are removed and the slot is given to someone else.`,
+    "",
+    "Hurry while slots are open. Slots are limited and are given first come, first served.",
     "",
     "Thank you,",
     "ARES 2027 Team",
-  ]
-    .filter((line) => line !== null)
-    .join("\n")
+  ].join("\n")
   const strong = (value: string) => `<strong style="color:#2a1458;">${value}</strong>`
+  const heading = (value: string) =>
+    `<p style="margin:0 0 14px;font-family:Georgia,'Times New Roman',serif;font-size:18px;font-weight:bold;color:#2a1458;">${value}</p>`
   const html = aresEmail({
     thai: "ยินดีต้อนรับ",
-    title: "You register first",
-    preview: `Pre-registration for ARES 2025 attendees opens ${opens}.`,
+    title: "You are eligible for Pre-registration",
+    preview: `You are eligible to register for the Pre-registration of ARES 2027, ${PRE_REGISTRATION_DATES}. Hurry while slots are open.`,
     body: [
       emailParagraph("Hi,"),
-      emailParagraph(
-        `Thank you for joining us at ${strong("ARES 2025")}. Because you were with us, you get to register for ${strong("ARES 2027")} before everyone else.`,
-      ),
+      emailParagraph(`Thank you for being part of ${strong("ARES 2025")}.`),
+      `<p style="margin:0 0 20px;font-family:Georgia,'Times New Roman',serif;font-size:21px;line-height:1.45;font-weight:bold;color:#2a1458;">You are eligible to register for the Pre-registration of ARES 2027.</p>`,
       emailNotice(
-        `${strong("Pre-registration opens " + opens)} (Philippine time), for ARES 2025 attendees only.<br>General registration opens ${general}, first come, first served.`,
+        `${strong("Pre-registration: " + PRE_REGISTRATION_DATES)}<br>For ARES 2025 attendees only. General registration opens ${general}, first come, first served.`,
       ),
-      emailButton("Register for ARES 2027", REGISTRATION_URL),
-      `<p style="margin:0 0 14px;font-family:Georgia,'Times New Roman',serif;font-size:18px;font-weight:bold;color:#2a1458;">How to register</p>`,
+      emailButton("Register now", REGISTRATION_URL),
+      heading("Your slot is confirmed only after payment"),
+      emailParagraph(
+        `Registering does not secure your slot yet. Your slot is confirmed ${strong("only after your payment is received")}. Unpaid registrations are removed after ${UNPAID_WINDOW} and the slot is given to someone else.`,
+      ),
       emailSteps([
         `Open the registration page and enter your ${strong("LR email")}.`,
         feeText ? `Pay the registration fee of ${strong(feeText)} per person.` : "Pay the registration fee.",
-        `Upload your receipt within ${strong(UNPAID_WINDOW)} of registering to keep your slot.`,
+        `Upload your receipt within ${strong(UNPAID_WINDOW)} of registering.`,
       ]),
+      emailNotice(`${strong("Hurry while slots are open.")} Slots are limited and are given first come, first served.`),
     ].join(""),
   })
   return { subject, text, html }
@@ -117,7 +122,7 @@ export async function sendInviteBatch(limit = INVITE_BATCH) {
     if (error) throw error
     if (!data) continue
     try {
-      await sendEmail({ to: email, ...message })
+      await sendLoggedEmail("invitation", { to: email, ...message })
       sent++
     } catch (mailError) {
       console.error(`Could not send the ARES 2025 invitation to ${email}:`, mailError)

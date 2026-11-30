@@ -9,10 +9,13 @@ export const registrationOpensAtMs = new Date(REGISTRATION_OPENS_AT).getTime()
 // Registration has two parts. From the opening above, only people who attended ARES 2025 may
 // register (pre-registration). From the moment below, everyone may, first come, first served,
 // until the slots are filled. Change this one line to move general registration.
-export const GENERAL_REGISTRATION_OPENS_AT = "2026-12-01T08:00:00+08:00" // Dec 1, 2026, 8:00 AM Philippine time
+export const GENERAL_REGISTRATION_OPENS_AT = "2026-12-05T08:00:00+08:00" // Dec 5, 2026, 8:00 AM Philippine time
+
+/** The pre-registration days as announced to ARES 2025 attendees. It ends when general registration opens. */
+export const PRE_REGISTRATION_DATES = "December 1 to 4, 2026"
 
 export const generalRegistrationOpensAtMs = new Date(GENERAL_REGISTRATION_OPENS_AT).getTime()
 
 /** Shown to someone who did not attend ARES 2025 and tries to register during pre-registration. */
 export const GENERAL_REGISTRATION_NOTICE =
-  "General Registration will be open on December 1, 2026, 8:00 AM, on a first-come, first-served basis."
+  "General Registration will be open on December 5, 2026, 8:00 AM, on a first-come, first-served basis."

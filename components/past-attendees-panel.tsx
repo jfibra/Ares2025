@@ -217,8 +217,8 @@ export default function PastAttendeesPanel({ call }: { call: Call }) {
             <Mail size={18} className="text-[#b8862b]" /> Email the invitation
           </h3>
           <p className="mt-2 text-sm leading-relaxed text-[#5c4a2a]">
-            Sends everyone on this list an email saying they register first, with the opening dates, the fee and the
-            registration link. Each person is emailed only once, and people who have already registered are skipped.
+            Sends everyone on this list an email saying they are eligible for pre-registration, with the dates, the fee,
+            the registration link and a reminder that a slot is confirmed only after payment. Each person is emailed only once, and people who have already registered are skipped.
           </p>
           {invite ? (
             <dl className="mt-4 grid grid-cols-3 gap-2 text-center">

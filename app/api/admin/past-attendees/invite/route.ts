@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server"
 import { inviteEmail, inviteStatus, sendInviteBatch } from "@/lib/attendee-invite"
 import { getAdmin } from "@/lib/auth"
-import { sendEmail } from "@/lib/mailer"
+import { sendLoggedEmail } from "@/lib/mailer"
 import { getRegistrationFee } from "@/lib/payments"
 
 export const runtime = "nodejs"
@@ -28,7 +28,7 @@ export async function POST(request: Request) {
   const body = await request.json().catch(() => null)
   try {
     if (body?.action === "test") {
-      await sendEmail({ to: admin, ...inviteEmail(await getRegistrationFee()) })
+      await sendLoggedEmail("test", { to: admin, ...inviteEmail(await getRegistrationFee()) })
       return NextResponse.json({ success: true, sentTo: admin })
     }
     if (body?.action === "send") return NextResponse.json({ success: true, ...(await sendInviteBatch()) })

@@ -1,6 +1,6 @@
 import { aresEmail, emailButton, emailNotice, emailParagraph, emailSteps, escapeHtml } from "@/lib/email-layout"
 import { getGuestInviteCode } from "@/lib/guest-invite"
-import { sendEmail } from "@/lib/mailer"
+import { SITE_URL, sendLoggedEmail } from "@/lib/mailer"
 import { RECEIPT_BUCKET } from "@/lib/payments"
 import { PHOTO_BUCKET } from "@/lib/photo"
 import { createSupabaseAdmin } from "@/lib/supabase-server"
@@ -10,7 +10,6 @@ import { UNPAID_HOURS, UNPAID_RULE_STARTS_AT, UNPAID_WINDOW } from "@/lib/unpaid
 // been confirmed by their team leader by then loses the registration (and the slot it held),
 // and is emailed to say so; they may register again.
 
-const SITE_URL = (process.env.NEXT_PUBLIC_BASE_URL || "https://asianrealestatesummit.com").replace(/\/$/, "")
 const REGISTRATION_URL = `${SITE_URL}/registration`
 
 /** The email an agent gets when their unpaid registration is removed. */
@@ -114,7 +113,7 @@ export async function removeUnpaidRegistrations(now = Date.now()) {
     try {
       // A guest registers again through the guest link, which the public registration page does not offer.
       const guestUrl = gone.guest_type ? `${SITE_URL}/guest/${await getGuestInviteCode()}` : undefined
-      await sendEmail({ to: gone.email, ...removalEmail(gone.name, guestUrl) })
+      await sendLoggedEmail("removed", { to: gone.email, ...removalEmail(gone.name, guestUrl) })
       emailed++
     } catch (mailError) {
       console.error(`Removed unpaid registration ${gone.id} but could not email ${gone.email}:`, mailError)

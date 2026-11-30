@@ -1,5 +1,5 @@
 import { aresEmail, emailNotice, emailParagraph, escapeHtml } from "@/lib/email-layout"
-import { sendEmail } from "@/lib/mailer"
+import { sendLoggedEmail } from "@/lib/mailer"
 import { createSupabaseAdmin } from "@/lib/supabase-server"
 
 // Server only. Once a registrant's payment has reached the admin (payment status "verified"),
@@ -77,7 +77,7 @@ export async function sendPendingConfirmationEmails(limit = 40) {
             return
           }
           try {
-            await sendEmail({ to: row.email, ...confirmationEmail(row.name, row.attendee_count ?? 1) })
+            await sendLoggedEmail("registered", { to: row.email, ...confirmationEmail(row.name, row.attendee_count ?? 1) })
             sent++
           } catch (mailError) {
             console.error(`Could not send the confirmation email to ${row.email}:`, mailError)
@@ -103,7 +103,7 @@ export async function sendConfirmationEmailTo(id: number): Promise<{ at: string 
   if (error) throw error
   if (!row) return "not_found"
   if (row.payment_status !== "verified") return "not_paid"
-  await sendEmail({ to: row.email, ...confirmationEmail(row.name, row.attendee_count ?? 1) })
+  await sendLoggedEmail("registered", { to: row.email, ...confirmationEmail(row.name, row.attendee_count ?? 1) })
   const at = new Date().toISOString()
   const { error: markError } = await supabase.from("registrations").update({ confirmation_emailed_at: at }).eq("id", id)
   if (markError) throw markError
