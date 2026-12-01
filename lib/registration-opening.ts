@@ -12,7 +12,7 @@ export const registrationOpensAtMs = new Date(REGISTRATION_OPENS_AT).getTime()
 export const GENERAL_REGISTRATION_OPENS_AT = "2026-12-05T08:00:00+08:00" // Dec 5, 2026, 8:00 AM Philippine time
 
 /** The pre-registration days as announced to ARES 2025 attendees. It ends when general registration opens. */
-export const PRE_REGISTRATION_DATES = "December 1 to 4, 2026"
+export const PRE_REGISTRATION_DATES = "December 1-4, 2026"
 
 export const generalRegistrationOpensAtMs = new Date(GENERAL_REGISTRATION_OPENS_AT).getTime()
 

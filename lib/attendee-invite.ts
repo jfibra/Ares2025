@@ -1,4 +1,4 @@
-import { aresEmail, emailButton, emailNotice, emailParagraph, emailSteps } from "@/lib/email-layout"
+import { aresEmail, emailButton, emailHeading, emailNotice, emailParagraph, emailSteps } from "@/lib/email-layout"
 import { SITE_URL, sendLoggedEmail } from "@/lib/mailer"
 import { getRegistrationFee } from "@/lib/payments"
 import { GENERAL_REGISTRATION_OPENS_AT, PRE_REGISTRATION_DATES } from "@/lib/registration-opening"
@@ -14,61 +14,63 @@ const REGISTRATION_URL = `${SITE_URL}/registration`
 /** How many emails one request sends. Small, so a request always finishes in time. */
 export const INVITE_BATCH = 10
 
-const when = (iso: string) =>
-  new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Manila", month: "long", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })
-    .format(new Date(iso))
-    .replace(" at ", ", ")
+/** "December 5, 2026 (8:00 am PHT)" */
+const when = (iso: string) => {
+  const part = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Manila", ...options }).format(new Date(iso))
+  return `${part({ month: "long", day: "numeric", year: "numeric" })} (${part({ hour: "numeric", minute: "2-digit" }).toLowerCase()} PHT)`
+}
 
 export function inviteEmail(fee: number | null) {
   const general = when(GENERAL_REGISTRATION_OPENS_AT)
   const feeText = fee === null ? null : `₱${fee.toLocaleString("en-PH")}`
-  const subject = "You are eligible for the ARES 2027 Pre-registration"
+  const steps = [
+    "Open the registration page and enter your LR email.",
+    feeText ? `Pay the registration fee of ${feeText} per person.` : "Pay the registration fee.",
+    `Upload your receipt within ${UNPAID_WINDOW} of registering.`,
+  ]
+  const subject = "Welcome to ARES 2027: you are eligible for Pre-Registration"
   const text = [
-    "Hi,",
+    "Welcome to ARES 2027",
     "",
-    "Thank you for being part of ARES 2025.",
+    "Sawadeeka,",
     "",
-    "You are eligible to register for the Pre-registration of ARES 2027.",
+    "For being an attendee of ARES 2025, you are eligible to register for the Pre-Registration of ARES 2027.",
     "",
-    `Pre-registration: ${PRE_REGISTRATION_DATES}, for ARES 2025 attendees only.`,
-    `General registration opens ${general}, first come, first served.`,
+    "FIRST COME, FIRST SERVED",
+    `Pre-Registration: ${PRE_REGISTRATION_DATES}`,
+    `General Registration: ${general} until slots are full`,
     "",
-    "Register here with your LR email:",
-    REGISTRATION_URL,
+    `Register here: ${REGISTRATION_URL}`,
     "",
-    "YOUR SLOT IS CONFIRMED ONLY AFTER PAYMENT.",
-    `Registering does not secure your slot yet. Please pay ${feeText ? `the registration fee of ${feeText} per person` : "the registration fee"} and upload your receipt within ${UNPAID_WINDOW} of registering. Unpaid registrations are removed and the slot is given to someone else.`,
+    "Registering does not secure your slot yet. Your slot is confirmed ONLY AFTER PAYMENT.",
     "",
-    "Hurry while slots are open. Slots are limited and are given first come, first served.",
+    `Unpaid registrations are removed after ${UNPAID_WINDOW} and shall be opened for other delegates.`,
     "",
-    "Thank you,",
-    "ARES 2027 Team",
+    "Steps",
+    ...steps.map((step, index) => `${index + 1}. ${step}`),
+    "",
+    "HURRY WHILE SLOTS ARE OPEN! Slots are limited and are given on a first come, first served basis.",
+    "",
+    "Khap Khun Ka and See You!",
   ].join("\n")
   const strong = (value: string) => `<strong style="color:#2a1458;">${value}</strong>`
-  const heading = (value: string) =>
-    `<p style="margin:0 0 14px;font-family:Georgia,'Times New Roman',serif;font-size:18px;font-weight:bold;color:#2a1458;">${value}</p>`
   const html = aresEmail({
-    thai: "ยินดีต้อนรับ",
-    title: "You are eligible for Pre-registration",
-    preview: `You are eligible to register for the Pre-registration of ARES 2027, ${PRE_REGISTRATION_DATES}. Hurry while slots are open.`,
+    thai: "",
+    title: "Welcome to ARES 2027",
+    preview: `You are eligible to register for the Pre-Registration of ARES 2027, ${PRE_REGISTRATION_DATES}.`,
+    closing: "Khap Khun Ka and See You!",
     body: [
-      emailParagraph("Hi,"),
-      emailParagraph(`Thank you for being part of ${strong("ARES 2025")}.`),
-      `<p style="margin:0 0 20px;font-family:Georgia,'Times New Roman',serif;font-size:21px;line-height:1.45;font-weight:bold;color:#2a1458;">You are eligible to register for the Pre-registration of ARES 2027.</p>`,
+      emailParagraph("Sawadeeka,"),
+      emailParagraph(`For being an attendee of ARES 2025, you are eligible to register for the ${strong("Pre-Registration of ARES 2027")}.`),
       emailNotice(
-        `${strong("Pre-registration: " + PRE_REGISTRATION_DATES)}<br>For ARES 2025 attendees only. General registration opens ${general}, first come, first served.`,
+        `${strong("FIRST COME, FIRST SERVED")}<br>${strong("Pre-Registration:")} ${PRE_REGISTRATION_DATES}<br>${strong("General Registration:")} ${general} until slots are full`,
       ),
       emailButton("Register now", REGISTRATION_URL),
-      heading("Your slot is confirmed only after payment"),
-      emailParagraph(
-        `Registering does not secure your slot yet. Your slot is confirmed ${strong("only after your payment is received")}. Unpaid registrations are removed after ${UNPAID_WINDOW} and the slot is given to someone else.`,
-      ),
-      emailSteps([
-        `Open the registration page and enter your ${strong("LR email")}.`,
-        feeText ? `Pay the registration fee of ${strong(feeText)} per person.` : "Pay the registration fee.",
-        `Upload your receipt within ${strong(UNPAID_WINDOW)} of registering.`,
-      ]),
-      emailNotice(`${strong("Hurry while slots are open.")} Slots are limited and are given first come, first served.`),
+      emailParagraph(`Registering does not secure your slot yet. Your slot is confirmed ${strong("ONLY AFTER PAYMENT")}.`),
+      emailParagraph(`Unpaid registrations are removed after ${UNPAID_WINDOW} and shall be opened for other delegates.`),
+      emailHeading("Steps"),
+      emailSteps(steps.map((step) => step.replace("LR email", strong("LR email")).replace(feeText ?? "\u0000", strong(feeText ?? "")).replace(`within ${UNPAID_WINDOW}`, `within ${strong(UNPAID_WINDOW)}`))),
+      emailNotice(`${strong("HURRY WHILE SLOTS ARE OPEN!")} Slots are limited and are given on a first come, first served basis.`),
     ].join(""),
   })
   return { subject, text, html }

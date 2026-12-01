@@ -2,7 +2,7 @@
 // Built from tables and inline styles only, because that is what email apps reliably show.
 
 const LOGO_URL = "https://filipinohomes123.s3.ap-southeast-1.amazonaws.com/ares/logo/ARES+Landscape+LOGO.png"
-const SERIF = "Georgia,'Times New Roman',serif"
+// One font for everything in an email.
 const SANS = "'Segoe UI',Helvetica,Arial,sans-serif"
 const GOLD_BAR = "background-color:#c9972f;background-image:linear-gradient(90deg,#8a6417,#f3d27a,#c9972f,#f3d27a,#8a6417);"
 
@@ -27,6 +27,10 @@ export const emailNotice = (html: string) => `
   <tr><td bgcolor="#fdf3d7" style="padding:16px 20px;border:1px dashed #c9972f;border-radius:14px;background-color:#fdf3d7;font-family:${SANS};font-size:15px;line-height:1.6;color:#5c4a2a;">${html}</td></tr>
 </table>`
 
+/** A small heading inside the body. */
+export const emailHeading = (text: string) =>
+  `<p style="margin:0 0 14px;font-family:${SANS};font-size:18px;font-weight:bold;color:#2a1458;">${escapeHtml(text)}</p>`
+
 /** Numbered steps, each number in a purple and gold circle. */
 export const emailSteps = (steps: string[]) => `
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 8px;">
@@ -44,13 +48,14 @@ export const emailSteps = (steps: string[]) => `
 
 /** A small gold ornament between sections. */
 const flourish = (color: string) =>
-  `<p style="margin:0;font-family:${SERIF};font-size:16px;letter-spacing:10px;color:${color};text-align:center;">&#10022;&nbsp;&#10070;&nbsp;&#10022;</p>`
+  `<p style="margin:0;font-family:${SANS};font-size:16px;letter-spacing:10px;color:${color};text-align:center;">&#10022;&nbsp;&#10070;&nbsp;&#10022;</p>`
 
 /**
  * Wraps the body of an email in the ARES 2027 frame.
  * `thai` is the short Thai line above the title; `preview` is the line inboxes show after the subject.
  */
-export function aresEmail({ thai, title, preview, body }: { thai: string; title: string; preview: string; body: string }) {
+/** `thai` may be empty to leave that line out. `closing` replaces the usual "Thank you" sign-off with one line of your own. */
+export function aresEmail({ thai, title, preview, body, closing }: { thai: string; title: string; preview: string; body: string; closing?: string }) {
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -70,16 +75,20 @@ export function aresEmail({ thai, title, preview, body }: { thai: string; title:
           <td valign="middle" style="padding-right:14px;"><img src="${LOGO_URL}" alt="Asian Real Estate Summit" height="54" style="display:block;height:54px;width:auto;border:0;"></td>
           <td valign="middle" style="padding-left:14px;border-left:1px solid #7c6aa8;font-family:${SANS};font-size:34px;font-weight:900;line-height:1;color:#ffffff;">2027</td>
         </tr></table>
-        <p lang="th" style="margin:26px 0 6px;font-family:${SANS};font-size:18px;color:#f3d27a;">${escapeHtml(thai)}</p>
-        <h1 style="margin:0 0 16px;font-family:${SERIF};font-size:27px;line-height:1.25;font-weight:bold;letter-spacing:1px;text-transform:uppercase;color:#f3d27a;">${escapeHtml(title)}</h1>
+        ${thai ? `<p lang="th" style="margin:26px 0 6px;font-family:${SANS};font-size:18px;color:#f3d27a;">${escapeHtml(thai)}</p>` : ""}
+        <h1 style="margin:${thai ? "0" : "26px"} 0 16px;font-family:${SANS};font-size:27px;line-height:1.25;font-weight:bold;letter-spacing:1px;text-transform:uppercase;color:#f3d27a;">${escapeHtml(title)}</h1>
         ${flourish("#d4a437")}
       </td></tr>
       <tr><td height="4" style="height:4px;font-size:0;line-height:0;${GOLD_BAR}">&nbsp;</td></tr>
       <tr><td style="padding:34px 32px 26px;background-color:#ffffff;">${body}</td></tr>
       <tr><td style="padding:0 32px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td height="1" style="height:1px;font-size:0;line-height:0;background-color:#e3d3a8;">&nbsp;</td></tr></table></td></tr>
       <tr><td align="center" style="padding:22px 32px 26px;background-color:#ffffff;">
-        <p lang="th" style="margin:0 0 4px;font-family:${SANS};font-size:16px;color:#b8862b;">ขอบคุณ</p>
-        <p style="margin:0;font-family:${SERIF};font-size:16px;font-weight:bold;color:#2a1458;">Thank you, the ARES 2027 Team</p>
+        ${
+          closing
+            ? `<p style="margin:0;font-family:${SANS};font-size:17px;font-weight:bold;color:#2a1458;">${escapeHtml(closing)}</p>`
+            : `<p lang="th" style="margin:0 0 4px;font-family:${SANS};font-size:16px;color:#b8862b;">ขอบคุณ</p>
+        <p style="margin:0;font-family:${SANS};font-size:16px;font-weight:bold;color:#2a1458;">Thank you, the ARES 2027 Team</p>`
+        }
       </td></tr>
       <tr><td align="center" bgcolor="#2a1458" style="padding:20px 28px;background-color:#2a1458;background-image:linear-gradient(135deg,#2a1458 0%,#1a0d3d 55%,#3a0d2a 100%);">
         ${flourish("#d4a437")}

@@ -1,4 +1,4 @@
-import { aresEmail, emailButton, emailNotice, emailParagraph, emailSteps, escapeHtml } from "@/lib/email-layout"
+import { aresEmail, emailButton, emailHeading, emailNotice, emailParagraph, emailSteps, escapeHtml } from "@/lib/email-layout"
 import { getGuestInviteCode } from "@/lib/guest-invite"
 import { SITE_URL, sendLoggedEmail } from "@/lib/mailer"
 import { RECEIPT_BUCKET } from "@/lib/payments"
@@ -47,7 +47,7 @@ export function removalEmail(name: string, guestUrl?: string) {
         `<strong style="color:#2a1458;">Your slot has been released.</strong> If you still want to attend, please register again while slots are available.`,
       ),
       emailButton("Register again", registerUrl),
-      `<p style="margin:0 0 14px;font-family:Georgia,'Times New Roman',serif;font-size:18px;font-weight:bold;color:#2a1458;">To keep your slot next time</p>`,
+      emailHeading("To keep your slot next time"),
       emailSteps([
         "Register again on the ARES 2027 website.",
         `Pay the registration fee to ${payee}.`,
