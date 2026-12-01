@@ -10,6 +10,41 @@ import { GENERAL_REGISTRATION_NOTICE } from "@/lib/registration-opening"
 /** The dashboard's request helper: null when the session ended, throws with the reason on failure. */
 type Call = (url: string, init?: RequestInit) => Promise<Record<string, any> | null>
 
+type InviteState = {
+  total: number
+  invited: number
+  registered: number
+  remaining: number
+  /** How many may be sent right now without overloading the mail account. */
+  allowedNow: number
+  dailyLimit: number
+  resumeAt: string | null
+  reason: "limit_reached" | "daily_budget" | null
+}
+
+const toInviteState = (result: Record<string, any>): InviteState => ({
+  total: result.total,
+  invited: result.invited,
+  registered: result.registered,
+  remaining: result.remaining,
+  allowedNow: result.allowedNow ?? 0,
+  dailyLimit: result.dailyLimit ?? 0,
+  resumeAt: result.resumeAt ?? null,
+  reason: result.reason ?? null,
+})
+
+/** "December 2, 2:55 PM" in Philippine time. */
+const manilaTime = (iso: string) =>
+  new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Manila", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(iso))
+
+/** Why sending is waiting, in plain words. */
+const pauseNote = (state: InviteState) => {
+  const until = state.resumeAt ? ` Sending can continue after ${manilaTime(state.resumeAt)} (Philippine time).` : " Sending can continue tomorrow."
+  return state.reason === "limit_reached"
+    ? `The mail account reached its daily sending limit, so invitations are paused to keep the other emails working.${until}`
+    : `Today's safe number of emails (${state.dailyLimit.toLocaleString()} in 24 hours) has been reached, so invitations are paused to keep the mail account from being blocked.${until}`
+}
+
 const buttonBase =
   "inline-flex h-11 items-center gap-2 rounded-xl border px-4 text-sm font-bold transition-all disabled:cursor-not-allowed disabled:opacity-50"
 
@@ -20,7 +55,7 @@ export default function PastAttendeesPanel({ call }: { call: Call }) {
   const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState<string | null>(null)
   const [filter, setFilter] = useState("")
-  const [invite, setInvite] = useState<{ total: number; invited: number; registered: number; remaining: number } | null>(null)
+  const [invite, setInvite] = useState<InviteState | null>(null)
   const [sending, setSending] = useState<"test" | "send" | null>(null)
   const [confirming, setConfirming] = useState(false)
   const [sentNow, setSentNow] = useState(0)
@@ -30,7 +65,7 @@ export default function PastAttendeesPanel({ call }: { call: Call }) {
   const loadInvite = async () => {
     try {
       const result = await call("/api/admin/past-attendees/invite", { cache: "no-store" })
-      if (result) setInvite({ total: result.total, invited: result.invited, registered: result.registered, remaining: result.remaining })
+      if (result) setInvite(toInviteState(result))
     } catch {
       // The numbers are a convenience; sending still reports its own errors.
     }
@@ -68,20 +103,40 @@ export default function PastAttendeesPanel({ call }: { call: Call }) {
     setSentNow(0)
     let total = 0
     try {
+      // One request that fails (a slow server, a dropped connection) must not end the whole run:
+      // nobody is emailed twice, so it is safe to simply ask again.
+      let retries = 0
       for (;;) {
-        const result = await postInvite("send")
+        let result
+        try {
+          result = await postInvite("send")
+        } catch (requestError) {
+          if (++retries > 5) throw requestError
+          await new Promise((resolve) => setTimeout(resolve, 4000 * retries))
+          continue
+        }
+        retries = 0
         if (!result) return
         total += result.sent
         setSentNow(total)
-        setInvite({ total: result.total, invited: result.invited, registered: result.registered, remaining: result.remaining })
+        const state = toInviteState(result)
+        setInvite(state)
         if (result.failed) {
           setInviteError(
             `Sent ${total.toLocaleString()}, then the mail account stopped accepting emails${result.lastError ? ` (${result.lastError})` : ""}. ` +
-              `${result.remaining.toLocaleString()} still to send. Gmail limits how many emails an account can send in a day, so press the button again tomorrow: it continues where it stopped.`,
+              `${result.remaining.toLocaleString()} still to send. ${state.resumeAt ? `Press the button again after ${manilaTime(state.resumeAt)} (Philippine time)` : "Press the button again tomorrow"}: it continues where it stopped.`,
           )
           return
         }
-        if (!result.remaining || !result.sent) break
+        if (!state.remaining) break
+        if (state.allowedNow && !result.sent) {
+          setInviteError(`Sent ${total.toLocaleString()}, then nothing more went out. ${state.remaining.toLocaleString()} still to send. Press the button again to continue.`)
+          return
+        }
+        if (!state.allowedNow) {
+          setInviteDone(`Sent ${total.toLocaleString()} now. ${state.remaining.toLocaleString()} still to send. ${pauseNote(state)} Press the button again then: it continues where it stopped.`)
+          return
+        }
       }
       setInviteDone(`Sent to ${total.toLocaleString()} ${total === 1 ? "person" : "people"}. Everyone on the list has been invited.`)
     } catch (sendError) {
@@ -250,7 +305,7 @@ export default function PastAttendeesPanel({ call }: { call: Call }) {
                   onClick={sendAll}
                   className={`${buttonBase} border-[#8a6417] bg-gradient-to-r from-[#b8862b] via-[#f3d27a] to-[#b8862b] text-[#2a1408] hover:brightness-105`}
                 >
-                  <Send size={16} /> Yes, email {invite ? invite.remaining.toLocaleString() : "them"} now
+                  <Send size={16} /> Yes, email {invite ? Math.min(invite.remaining, invite.allowedNow).toLocaleString() : "them"} now
                 </button>
                 <button
                   type="button"
@@ -264,7 +319,7 @@ export default function PastAttendeesPanel({ call }: { call: Call }) {
               <button
                 type="button"
                 onClick={() => setConfirming(true)}
-                disabled={sending !== null || !invite || invite.remaining === 0}
+                disabled={sending !== null || !invite || invite.remaining === 0 || invite.allowedNow === 0}
                 className={`${buttonBase} border-[#8a6417] bg-gradient-to-r from-[#b8862b] via-[#f3d27a] to-[#b8862b] text-[#2a1408] hover:brightness-105`}
               >
                 {sending === "send" ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />}
@@ -274,6 +329,15 @@ export default function PastAttendeesPanel({ call }: { call: Call }) {
           </div>
           {sending === "send" ? (
             <p className="mt-3 text-sm font-medium text-[#6b4a12]">Please keep this page open until it finishes.</p>
+          ) : null}
+          {invite && invite.remaining > 0 && sending !== "send" && !inviteDone && !inviteError ? (
+            <p className="mt-3 text-sm font-medium leading-relaxed text-[#6b4a12]">
+              {invite.allowedNow === 0
+                ? pauseNote(invite)
+                : invite.allowedNow < invite.remaining
+                  ? `To keep the mail account from being blocked, ${invite.allowedNow.toLocaleString()} can be sent now. The rest continue on the following days.`
+                  : null}
+            </p>
           ) : null}
           {inviteDone ? (
             <p role="status" className="mt-3 flex items-start gap-2 text-sm font-semibold text-green-800">

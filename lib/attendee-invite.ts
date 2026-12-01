@@ -1,5 +1,5 @@
 import { aresEmail, emailButton, emailHeading, emailNotice, emailParagraph, emailSteps } from "@/lib/email-layout"
-import { SITE_URL, sendLoggedEmail } from "@/lib/mailer"
+import { SITE_URL, hasFallbackMail, isLimitError, sendLoggedEmail } from "@/lib/mailer"
 import { getRegistrationFee } from "@/lib/payments"
 import { GENERAL_REGISTRATION_OPENS_AT, PRE_REGISTRATION_DATES } from "@/lib/registration-opening"
 import { createSupabaseAdmin } from "@/lib/supabase-server"
@@ -12,7 +12,60 @@ const TABLE = "ares_2025_attendees"
 const REGISTRATION_URL = `${SITE_URL}/registration`
 
 /** How many emails one request sends. Small, so a request always finishes in time. */
-export const INVITE_BATCH = 10
+export const INVITE_BATCH = 5
+
+// A mail account only accepts so many emails in 24 hours, and when it refuses it refuses
+// everything, including the "you are registered" emails. So invitations stay under a daily
+// budget for each account (counting every email the site sent through it in the last 24 hours),
+// go out with a short pause between them, and stop the moment the last account that can send
+// says its limit is reached.
+const DAY_MS = 24 * 60 * 60 * 1000
+/** Emails per 24 hours through the first account, after which invitations stop using it. */
+export const INVITE_DAILY_LIMIT = Math.max(0, Number(process.env.INVITE_DAILY_LIMIT) || 60)
+/** The same for the second account. Set it to a little under what the mailbox's plan allows. */
+export const FALLBACK_DAILY_LIMIT = Math.max(0, Number(process.env.MAIL_HOSTINGER_DAILY_LIMIT) || 90)
+const PAUSE_BETWEEN_EMAILS_MS = 1500
+/** One request stops starting new emails after this long (requests are cut off at 60 seconds). */
+const BATCH_TIME_MS = 30_000
+
+export type InviteAllowance = { allowedNow: number; dailyLimit: number; resumeAt: string | null; reason: "limit_reached" | "daily_budget" | null }
+
+/** How many invitations may go out right now, and when sending may continue if none. */
+export async function inviteAllowance(): Promise<InviteAllowance> {
+  const supabase = createSupabaseAdmin()
+  const { data, error } = await supabase
+    .from("email_log")
+    .select("sent_at,error,via")
+    .gt("sent_at", new Date(Date.now() - DAY_MS).toISOString())
+    .order("sent_at", { ascending: true })
+    .limit(10_000)
+  if (error) throw error
+  const rows = data ?? []
+  const fallback = hasFallbackMail()
+  const after = (iso: string) => new Date(new Date(iso).getTime() + DAY_MS).toISOString()
+  const sentBy = (route: "primary" | "fallback") => rows.filter((row) => !row.error && (row.via ?? "primary") === route)
+  /** When an account that is at its budget has room again: once its oldest counted email is a day old. */
+  const freesAt = (sent: typeof rows, limit: number) => (limit > 0 && sent.length >= limit ? after(sent[sent.length - limit].sent_at) : null)
+
+  // The first account is trusted only while its last email went through.
+  const last = rows[rows.length - 1]
+  const primaryWorking = !last || (!last.error && (last.via ?? "primary") === "primary")
+  const primarySent = sentBy("primary")
+  const fallbackSent = sentBy("fallback")
+  const primaryLeft = primaryWorking || !fallback ? Math.max(0, INVITE_DAILY_LIMIT - primarySent.length) : 0
+  const fallbackLeft = fallback ? Math.max(0, FALLBACK_DAILY_LIMIT - fallbackSent.length) : 0
+  const dailyLimit = INVITE_DAILY_LIMIT + (fallback ? FALLBACK_DAILY_LIMIT : 0)
+
+  // Refused by the last account there is, with nothing sent since: wait a full day.
+  const lastRoute = fallback ? "fallback" : "primary"
+  if (last?.error && isLimitError(last.error) && (last.via ?? "primary") === lastRoute)
+    return { dailyLimit, allowedNow: 0, resumeAt: after(last.sent_at), reason: "limit_reached" }
+
+  const allowedNow = primaryLeft + fallbackLeft
+  if (allowedNow > 0) return { dailyLimit, allowedNow, resumeAt: null, reason: null }
+  const times = [freesAt(primarySent, INVITE_DAILY_LIMIT), fallback ? freesAt(fallbackSent, FALLBACK_DAILY_LIMIT) : null].filter(Boolean) as string[]
+  return { dailyLimit, allowedNow: 0, resumeAt: times.sort()[0] ?? null, reason: "daily_budget" }
+}
 
 /** "December 5, 2026 (8:00 am PHT)" */
 const when = (iso: string) => {
@@ -97,22 +150,26 @@ async function loadPending(): Promise<Pending> {
 }
 
 export async function inviteStatus() {
-  const { pending, invited, registered, total } = await loadPending()
-  return { total, invited, registered, remaining: pending.length }
+  const [{ pending, invited, registered, total }, allowance] = await Promise.all([loadPending(), inviteAllowance()])
+  return { total, invited, registered, remaining: pending.length, ...allowance }
 }
 
 /**
- * Sends the invitation to the next few people who have not had it. Stops early when the mail
- * account refuses (for example, its daily sending limit), so the rest can be sent later.
+ * Sends the invitation to the next few people who have not had it, within today's budget. Stops
+ * at once when the mail account says its limit is reached, so the rest can be sent later.
  */
 export async function sendInviteBatch(limit = INVITE_BATCH) {
   const supabase = createSupabaseAdmin()
-  const { pending } = await loadPending()
+  const [{ pending }, allowance] = await Promise.all([loadPending(), inviteAllowance()])
   const message = inviteEmail(await getRegistrationFee())
   let sent = 0
   let failed = 0
   let lastError: string | null = null
-  for (const email of pending.slice(0, limit)) {
+  const started = Date.now()
+  for (const email of pending.slice(0, Math.min(limit, allowance.allowedNow))) {
+    // A slow mail server must not push one request past its time limit: the next request continues.
+    if (Date.now() - started > BATCH_TIME_MS) break
+    if (sent || failed) await new Promise((resolve) => setTimeout(resolve, PAUSE_BETWEEN_EMAILS_MS))
     // Claim the address first, so two presses of the button can never email one person twice.
     const { data, error } = await supabase
       .from(TABLE)
@@ -131,7 +188,7 @@ export async function sendInviteBatch(limit = INVITE_BATCH) {
       await supabase.from(TABLE).update({ invited_at: null }).eq("email", email)
       failed++
       lastError = mailError instanceof Error ? mailError.message : String(mailError)
-      if (failed >= 2) break
+      if (failed >= 2 || isLimitError(lastError)) break
     }
   }
   return { sent, failed, lastError, ...(await inviteStatus()) }
