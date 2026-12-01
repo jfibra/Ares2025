@@ -23,12 +23,20 @@ function account(route: MailRoute): Account | null {
   if (!host || !user || !pass) return null
   const port = Number(process.env[`${prefix}_PORT`]) || 465
   const created = {
-    transporter: nodemailer.createTransport({ host, port, secure: port === 465, auth: { user, pass }, connectionTimeout: 15_000, socketTimeout: 30_000 }),
+    // One connection is kept open and reused: signing in again for every email is what makes a
+    // mail server cut the connection when many are sent in a row.
+    transporter: nodemailer.createTransport({ host, port, secure: port === 465, auth: { user, pass }, pool: true, maxConnections: 1, maxMessages: 50, connectionTimeout: 15_000, socketTimeout: 30_000 }),
     // The second account may only send as its own mailbox.
     address: process.env[`${prefix}_FROM_ADDRESS`] || user,
   }
   accounts[route] = created
   return created
+}
+
+/** Drops an account's connection, so the next email opens a fresh one. */
+function reconnect(route: MailRoute) {
+  accounts[route]?.transporter.close()
+  delete accounts[route]
 }
 
 /** True when a second mail account is set up. */
@@ -38,21 +46,38 @@ export const hasFallbackMail = () => account("fallback") !== null
 export const isLimitError = (reason: string | null | undefined) =>
   /sending limit|limit exceeded|rate limit|ratelimit|5\.4\.5|quota|too many/i.test(reason ?? "")
 
+/** A dropped or slow connection: worth one more try, unlike a refusal. */
+const isConnectionError = (error: unknown) => {
+  const { code, responseCode, message } = (error ?? {}) as { code?: string; responseCode?: number; message?: string }
+  if (isLimitError(message)) return false
+  return (
+    ["ECONNECTION", "ETIMEDOUT", "ESOCKET", "ECONNRESET", "EPIPE", "EDNS"].includes(code ?? "") ||
+    responseCode === 421 ||
+    /connection closed|connection timeout|timed out|socket|greeting/i.test(message ?? "")
+  )
+}
+
 // After the first account fails, go straight to the second one for a while instead of knocking
 // on the first for every email. Kept in memory, so it is only a shortcut, never a rule.
 let primaryDownUntil = 0
 
 type Message = { to: string; subject: string; text: string; html: string }
 
-/** Thrown when no account could send. `route` is the last account that was tried. */
+/**
+ * Thrown when no account could send. `route` is the last account that was tried, and
+ * `badAddress` says the mail server turned down this recipient (sending again will not help).
+ */
 export class MailError extends Error {
   constructor(
     message: string,
     public route: MailRoute,
+    public badAddress = false,
   ) {
     super(message)
   }
 }
+
+const isBadAddress = (error: unknown) => (error as { code?: string } | null)?.code === "EENVELOPE" && !isLimitError((error as Error).message)
 
 /**
  * Sends one email as it is, with no record kept. Prefer `sendLoggedEmail`.
@@ -63,24 +88,41 @@ export async function sendEmail(message: Message): Promise<MailRoute> {
   const fallback = account("fallback")
   if (!primary && !fallback) throw new Error("Email is not set up: MAIL_HOST, MAIL_USERNAME and MAIL_PASSWORD are needed.")
   const name = process.env.MAIL_FROM_NAME || "ARES 2027"
-  const send = (from: Account) => from.transporter.sendMail({ from: { name, address: from.address }, ...message })
+  const sendOnce = (route: MailRoute) => {
+    const from = account(route) as Account
+    return from.transporter.sendMail({ from: { name, address: from.address }, ...message })
+  }
+  /** Sends, and when the connection dropped, opens a new one and tries once more. */
+  const send = async (route: MailRoute) => {
+    try {
+      await sendOnce(route)
+    } catch (error) {
+      if (!isConnectionError(error)) throw error
+      reconnect(route)
+      await new Promise((resolve) => setTimeout(resolve, 3000))
+      await sendOnce(route)
+    }
+  }
   const reason = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
   if (primary && (!fallback || Date.now() >= primaryDownUntil)) {
     try {
-      await send(primary)
+      // With a second account waiting, do not spend time retrying the first.
+      await (fallback ? sendOnce("primary") : send("primary"))
       return "primary"
     } catch (primaryError) {
-      if (!fallback) throw new MailError(reason(primaryError), "primary")
+      if (!fallback) throw new MailError(reason(primaryError), "primary", isBadAddress(primaryError))
+      if (isConnectionError(primaryError)) reconnect("primary")
       console.error("The first mail account could not send, using the second:", reason(primaryError))
       primaryDownUntil = Date.now() + (isLimitError(reason(primaryError)) ? 60 : 2) * 60_000
     }
   }
   try {
-    await send(fallback as Account)
+    await send("fallback")
     return "fallback"
   } catch (fallbackError) {
-    throw new MailError(reason(fallbackError), "fallback")
+    if (isConnectionError(fallbackError)) reconnect("fallback")
+    throw new MailError(reason(fallbackError), "fallback", isBadAddress(fallbackError))
   }
 }
 

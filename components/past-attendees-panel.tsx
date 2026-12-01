@@ -106,6 +106,7 @@ export default function PastAttendeesPanel({ call }: { call: Call }) {
       // One request that fails (a slow server, a dropped connection) must not end the whole run:
       // nobody is emailed twice, so it is safe to simply ask again.
       let retries = 0
+      let stumbles = 0
       for (;;) {
         let result
         try {
@@ -122,14 +123,25 @@ export default function PastAttendeesPanel({ call }: { call: Call }) {
         const state = toInviteState(result)
         setInvite(state)
         if (result.failed) {
+          const limit = Boolean(result.limitReached) || !state.allowedNow
+          // A dropped connection is not a refusal: wait a little and carry on.
+          if (!limit && ++stumbles <= 4) {
+            await new Promise((resolve) => setTimeout(resolve, 10_000))
+            continue
+          }
+          const why = result.lastError ? ` (${result.lastError})` : ""
           setInviteError(
-            `Sent ${total.toLocaleString()}, then the mail account stopped accepting emails${result.lastError ? ` (${result.lastError})` : ""}. ` +
-              `${result.remaining.toLocaleString()} still to send. ${state.resumeAt ? `Press the button again after ${manilaTime(state.resumeAt)} (Philippine time)` : "Press the button again tomorrow"}: it continues where it stopped.`,
+            limit
+              ? `Sent ${total.toLocaleString()}, then the mail account reached its sending limit${why}. ${state.remaining.toLocaleString()} still to send. ` +
+                  `${state.resumeAt ? `Press the button again after ${manilaTime(state.resumeAt)} (Philippine time)` : "Press the button again tomorrow"}: it continues where it stopped.`
+              : `Sent ${total.toLocaleString()}, then the mail server kept dropping the connection${why}. ${state.remaining.toLocaleString()} still to send. ` +
+                  `Press the button again in a few minutes: it continues where it stopped.`,
           )
           return
         }
+        stumbles = 0
         if (!state.remaining) break
-        if (state.allowedNow && !result.sent) {
+        if (state.allowedNow && !result.sent && !result.rejected) {
           setInviteError(`Sent ${total.toLocaleString()}, then nothing more went out. ${state.remaining.toLocaleString()} still to send. Press the button again to continue.`)
           return
         }

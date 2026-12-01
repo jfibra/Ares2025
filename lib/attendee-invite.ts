@@ -1,5 +1,5 @@
 import { aresEmail, emailButton, emailHeading, emailNotice, emailParagraph, emailSteps } from "@/lib/email-layout"
-import { SITE_URL, hasFallbackMail, isLimitError, sendLoggedEmail } from "@/lib/mailer"
+import { MailError, SITE_URL, hasFallbackMail, isLimitError, sendLoggedEmail } from "@/lib/mailer"
 import { getRegistrationFee } from "@/lib/payments"
 import { GENERAL_REGISTRATION_OPENS_AT, PRE_REGISTRATION_DATES } from "@/lib/registration-opening"
 import { createSupabaseAdmin } from "@/lib/supabase-server"
@@ -24,7 +24,7 @@ const DAY_MS = 24 * 60 * 60 * 1000
 export const INVITE_DAILY_LIMIT = Math.max(0, Number(process.env.INVITE_DAILY_LIMIT) || 60)
 /** The same for the second account. Set it to a little under what the mailbox's plan allows. */
 export const FALLBACK_DAILY_LIMIT = Math.max(0, Number(process.env.MAIL_HOSTINGER_DAILY_LIMIT) || 90)
-const PAUSE_BETWEEN_EMAILS_MS = 1500
+const PAUSE_BETWEEN_EMAILS_MS = 2000
 /** One request stops starting new emails after this long (requests are cut off at 60 seconds). */
 const BATCH_TIME_MS = 30_000
 
@@ -164,12 +164,13 @@ export async function sendInviteBatch(limit = INVITE_BATCH) {
   const message = inviteEmail(await getRegistrationFee())
   let sent = 0
   let failed = 0
+  let rejected = 0
   let lastError: string | null = null
   const started = Date.now()
   for (const email of pending.slice(0, Math.min(limit, allowance.allowedNow))) {
     // A slow mail server must not push one request past its time limit: the next request continues.
     if (Date.now() - started > BATCH_TIME_MS) break
-    if (sent || failed) await new Promise((resolve) => setTimeout(resolve, PAUSE_BETWEEN_EMAILS_MS))
+    if (sent || failed || rejected) await new Promise((resolve) => setTimeout(resolve, PAUSE_BETWEEN_EMAILS_MS))
     // Claim the address first, so two presses of the button can never email one person twice.
     const { data, error } = await supabase
       .from(TABLE)
@@ -185,11 +186,17 @@ export async function sendInviteBatch(limit = INVITE_BATCH) {
       sent++
     } catch (mailError) {
       console.error(`Could not send the ARES 2025 invitation to ${email}:`, mailError)
+      // An address the mail server turns down stays marked, or it would be tried first in every
+      // request for ever. It shows as "Not sent" in the email log.
+      if (mailError instanceof MailError && mailError.badAddress) {
+        rejected++
+        continue
+      }
       await supabase.from(TABLE).update({ invited_at: null }).eq("email", email)
       failed++
       lastError = mailError instanceof Error ? mailError.message : String(mailError)
       if (failed >= 2 || isLimitError(lastError)) break
     }
   }
-  return { sent, failed, lastError, ...(await inviteStatus()) }
+  return { sent, failed, rejected, lastError, limitReached: isLimitError(lastError), ...(await inviteStatus()) }
 }
