@@ -4,7 +4,8 @@ import { SITE_URL, sendLoggedEmail } from "@/lib/mailer"
 import { RECEIPT_BUCKET } from "@/lib/payments"
 import { PHOTO_BUCKET } from "@/lib/photo"
 import { createSupabaseAdmin } from "@/lib/supabase-server"
-import { UNPAID_HOURS, UNPAID_RULE_STARTS_AT, UNPAID_WINDOW } from "@/lib/unpaid-rule"
+import { getPaymentTimer } from "@/lib/payment-timer"
+import { UNPAID_HOURS, UNPAID_WINDOW } from "@/lib/unpaid-rule"
 
 // An agent has 3 days from registering to pay. One who has neither uploaded a receipt nor
 // been confirmed by their team leader by then loses the registration (and the slot it held),
@@ -68,8 +69,11 @@ type Expired = { id: number; name: string; email: string; guest_type: string | n
  * after it was made, and emails each agent. A team leader's own registration is never removed.
  */
 export async function removeUnpaidRegistrations(now = Date.now()) {
-  // Nothing can be overdue until 3 days after the rule began.
-  if (now < new Date(UNPAID_RULE_STARTS_AT).getTime() + UNPAID_HOURS * 3_600_000) return { removed: 0, emailed: 0, failedEmails: [] as string[] }
+  // The admin can turn the timer off: then nobody is removed.
+  const timer = await getPaymentTimer()
+  if (!timer.on) return { removed: 0, emailed: 0, failedEmails: [] as string[], timerOff: true }
+  // Nothing can be overdue until 3 days after the rule began, or after the timer was last turned on.
+  if (now < new Date(timer.since).getTime() + UNPAID_HOURS * 3_600_000) return { removed: 0, emailed: 0, failedEmails: [] as string[] }
   const cutoff = new Date(now - UNPAID_HOURS * 3_600_000).toISOString()
   const supabase = createSupabaseAdmin()
 

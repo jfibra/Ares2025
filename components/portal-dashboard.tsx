@@ -60,10 +60,10 @@ import EmailLogPanel from "@/components/email-log-panel"
 import PersonDetail, { type PersonTarget } from "@/components/person-detail"
 import AdminTeamAccounts, { type TeamAccount } from "@/components/admin-team-accounts"
 import AdminOverview from "@/components/admin-overview"
-import { PaymentCountdown } from "@/components/payment-countdown"
+import { PaymentCountdown, setPagePaymentTimer } from "@/components/payment-countdown"
 import { FacebookLinkForm } from "@/components/facebook-link-form"
 import { ADMIN_TEAMS, adminTeamOf, isAdminTeam } from "@/lib/direct-teams"
-import { isOnPaymentClock, paymentDeadlineMs } from "@/lib/unpaid-rule"
+import { DEFAULT_PAYMENT_TIMER, UNPAID_WINDOW, isOnPaymentClock, paymentDeadlineMs, type PaymentTimer } from "@/lib/unpaid-rule"
 import { OwnTicketCard } from "@/components/own-ticket-fields"
 import PastAttendeesPanel from "@/components/past-attendees-panel"
 import TlAssignPanel from "@/components/tl-assign-panel"
@@ -210,6 +210,7 @@ export default function PortalDashboard({
   initialFee,
   initialFeeChangedAt = null,
   initialSlotLimit = 300,
+  initialPaymentTimer = DEFAULT_PAYMENT_TIMER,
   initialTeamLeaders = [],
   initialInviteToken = null,
   initialGuestInviteToken = null,
@@ -233,6 +234,8 @@ export default function PortalDashboard({
   /** When the fee last changed: unpaid registrations made before this now owe the new fee. */
   initialFeeChangedAt?: string | null
   initialSlotLimit?: number
+  /** The admin's switch for the 3-day payment timer. */
+  initialPaymentTimer?: PaymentTimer
   initialTeamLeaders?: TeamLeader[]
   initialInviteToken?: string | null
   /** Admin: the code in the guest registration link. */
@@ -263,6 +266,9 @@ export default function PortalDashboard({
   const [feeChangedAt, setFeeChangedAt] = useState(initialFeeChangedAt)
   // Admin: how many people can register in total.
   const [slotLimit, setSlotLimit] = useState(initialSlotLimit)
+  // The admin's switch for the 3-day payment timer; every countdown on the page follows it.
+  const [paymentTimer, setPaymentTimer] = useState(initialPaymentTimer)
+  useEffect(() => setPagePaymentTimer(paymentTimer), [paymentTimer])
   const [leaders, setLeaders] = useState(initialTeamLeaders)
   // Admin: team leaders who said they are not joining.
   const [declines, setDeclines] = useState(initialDeclines)
@@ -378,6 +384,7 @@ export default function PortalDashboard({
         setFee(result.fee)
         setFeeChangedAt(result.feeChangedAt ?? null)
         if (typeof result.slotLimit === "number") setSlotLimit(result.slotLimit)
+        if (result.paymentTimer) setPaymentTimer(result.paymentTimer)
         setSelected(new Set())
         if (result.adminAccounts) setAdminAccounts(result.adminAccounts)
       }
@@ -538,6 +545,16 @@ export default function PortalDashboard({
         body: JSON.stringify({ fee: value }),
       })
       if (result) setFee(result.fee)
+    })
+
+  const savePaymentTimer = (on: boolean) =>
+    run("timer", "Could not save the timer setting.", async () => {
+      const result = await call("/api/admin/payment-timer", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ on }),
+      })
+      if (result) setPaymentTimer(result.paymentTimer)
     })
 
   const saveSlots = (value: number) =>
@@ -869,7 +886,8 @@ export default function PortalDashboard({
       if (key === "polo_shirt_size") return poloSizesLabel(r as { polo_shirt_size?: unknown; polo_shirt_size_2?: unknown })
       if (key === "time_left") {
         if (isLeaderRow(r)) return ""
-        return isOnPaymentClock(r) ? `Pay by ${formatDate(new Date(paymentDeadlineMs(String(r.registration_date))).toISOString())}` : "Receipt sent"
+        if (!isOnPaymentClock(r)) return "Receipt sent"
+        return paymentTimer.on ? `Pay by ${formatDate(new Date(paymentDeadlineMs(String(r.registration_date), paymentTimer.since)).toISOString())}` : "No deadline (timer off)"
       }
       if (key === "agent_receipt_at") {
         return r[key] ? `Sent ${formatDate(r[key])}${r.agent_receipt_note ? ` - ${r.agent_receipt_note}` : ""}` : "No"
@@ -1617,6 +1635,12 @@ export default function PortalDashboard({
             <>
               <FeePanel fee={fee} busy={busyKey === "fee"} onSave={saveFee} />
               <SlotsPanel limit={slotLimit} taken={slotsTaken} busy={busyKey === "slots"} onSave={saveSlots} />
+              <PaymentTimerPanel
+                timer={paymentTimer}
+                waiting={rows.filter((r) => !isLeaderRow(r) && isOnPaymentClock(r)).length}
+                busy={busyKey === "timer"}
+                onSave={savePaymentTimer}
+              />
               <PastAttendeesPanel call={call} />
               <PaymentDetailsPanel
                 audience="leaders"
@@ -2700,6 +2724,74 @@ function FeePanel({ fee, busy, onSave }: { fee: number | null; busy: boolean; on
           Current: <span className="font-bold text-[#2a1458]">{fee === null ? "not set" : formatMoney(fee)}</span>
         </p>
       </form>
+    </section>
+  )
+}
+
+/** Admin only: the 3-day payment timer, on or off for everyone. */
+function PaymentTimerPanel({ timer, waiting, busy, onSave }: { timer: PaymentTimer; waiting: number; busy: boolean; onSave: (on: boolean) => void }) {
+  const [confirming, setConfirming] = useState(false)
+  useEffect(() => setConfirming(false), [timer.on])
+  const people = `${waiting.toLocaleString()} ${waiting === 1 ? "registration is" : "registrations are"}`
+  return (
+    <section className="mt-4 rounded-2xl border border-[#d4a437]/50 bg-white p-6 shadow-[0_24px_60px_-34px_rgba(58,13,42,0.5)] sm:p-8">
+      <p className="text-xs font-semibold uppercase tracking-[0.3em] text-[#b8862b]">Registration</p>
+      <h2 className="mt-2 text-2xl font-black text-[#2a1458]">Payment timer</h2>
+      <p className="mt-3 max-w-xl leading-relaxed text-[#5c4a2a]">
+        With the timer on, an agent has {UNPAID_WINDOW} from registering to pay and upload a receipt, or the registration is removed.
+        Turn it off to give everyone as long as they need: nobody is removed, and the countdowns disappear.
+      </p>
+      <div
+        role="status"
+        className={`mt-5 flex max-w-xl items-start gap-3 rounded-xl border px-4 py-3 text-sm font-medium ${
+          timer.on ? "border-[#e3d3a8] bg-[#fdf3d7] text-[#4a3413]" : "border-green-200 bg-green-50 text-green-900"
+        }`}
+      >
+        <Clock size={18} className="mt-0.5 shrink-0" />
+        <p className="leading-relaxed">
+          <span className="font-bold">{timer.on ? `The timer is ON (${UNPAID_WINDOW}).` : "The timer is OFF."}</span>{" "}
+          {timer.on
+            ? `${people} waiting for payment and counting down.`
+            : `Nobody is removed for not paying. ${people} waiting for payment.`}
+        </p>
+      </div>
+      <div className="mt-5 flex flex-wrap items-center gap-2">
+        {confirming ? (
+          <>
+            <button
+              type="button"
+              onClick={() => onSave(!timer.on)}
+              disabled={busy}
+              className="inline-flex h-11 items-center gap-2 rounded-xl border border-[#8a6417] bg-gradient-to-r from-[#b8862b] via-[#f3d27a] to-[#b8862b] px-5 text-sm font-bold text-[#2a1408] transition-all hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {busy ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />} {timer.on ? "Yes, turn the timer off" : "Yes, turn the timer on"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirming(false)}
+              disabled={busy}
+              className="inline-flex h-11 items-center rounded-xl border border-[#e3d3a8] bg-white px-4 text-sm font-semibold text-[#6b4a12]"
+            >
+              Cancel
+            </button>
+          </>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setConfirming(true)}
+            className="inline-flex h-11 items-center gap-2 rounded-xl border border-[#2a1458] bg-[#2a1458] px-5 text-sm font-bold text-[#fbe7a1] transition-all hover:bg-[#1a0d3d]"
+          >
+            <Clock size={16} /> {timer.on ? "Turn the timer off" : `Turn the timer back on (${UNPAID_WINDOW})`}
+          </button>
+        )}
+      </div>
+      {confirming ? (
+        <p className="mt-3 max-w-xl text-sm leading-relaxed text-[#6b4a12]">
+          {timer.on
+            ? "Agents will no longer be told about a deadline, and no registration will be removed for not paying, until you turn it back on."
+            : `Everyone who has not paid gets a fresh ${UNPAID_WINDOW} starting now, including agents who registered while the timer was off. After that, unpaid registrations are removed again.`}
+        </p>
+      ) : null}
     </section>
   )
 }

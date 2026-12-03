@@ -1,6 +1,7 @@
 import type { Metadata } from "next"
 import GuestRegister from "@/components/guest-register"
 import { resolveGuestInvite } from "@/lib/guest-invite"
+import { getPaymentTimer } from "@/lib/payment-timer"
 
 export const metadata: Metadata = { title: "Guest registration - ARES 2027", robots: { index: false, follow: false } }
 export const dynamic = "force-dynamic"
@@ -13,5 +14,6 @@ export default async function GuestPage({ params }: { params: { code: string } }
     return null
   })
   // A team leader's or an agent's own link says who is inviting the guest.
-  return <GuestRegister invite={invite ? code : null} invitedBy={invite?.leader?.name ?? invite?.agent?.name ?? null} />
+  const timerOn = await getPaymentTimer().then((timer) => timer.on, () => true)
+  return <GuestRegister invite={invite ? code : null} invitedBy={invite?.leader?.name ?? invite?.agent?.name ?? null} timerOn={timerOn} />
 }

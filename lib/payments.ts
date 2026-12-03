@@ -6,6 +6,8 @@ import {
   type Remittance,
 } from "@/lib/registrations"
 import { createSupabaseAdmin } from "@/lib/supabase-server"
+import { getPaymentTimer } from "@/lib/payment-timer"
+import { DEFAULT_PAYMENT_TIMER, type PaymentTimer } from "@/lib/unpaid-rule"
 
 // Server only.
 
@@ -77,6 +79,8 @@ export async function loadDashboardData(teamLeaderId?: number): Promise<{
   /** When the fee last changed: unpaid registrations made before this now owe the new fee. */
   feeChangedAt: string | null
   slotLimit: number
+  /** The admin's switch for the 3-day payment timer. */
+  paymentTimer: PaymentTimer
 }> {
   const supabase = createSupabaseAdmin()
   let registrations = supabase.from("registrations").select(REGISTRATION_COLUMNS).order("registration_date", { ascending: false })
@@ -85,12 +89,13 @@ export async function loadDashboardData(teamLeaderId?: number): Promise<{
     registrations = registrations.eq("team_leader_id", teamLeaderId)
     remittances = remittances.eq("team_leader_id", teamLeaderId)
   }
-  const [regs, rems, fee, slotLimit, feeChangedAt] = await Promise.all([
+  const [regs, rems, fee, slotLimit, feeChangedAt, paymentTimer] = await Promise.all([
     registrations,
     remittances,
     getRegistrationFee(),
     getSlotLimit(),
     getFeeChangedAt().catch(() => null),
+    getPaymentTimer().catch(() => DEFAULT_PAYMENT_TIMER),
   ])
   if (regs.error) throw regs.error
   if (rems.error) throw rems.error
@@ -100,6 +105,7 @@ export async function loadDashboardData(teamLeaderId?: number): Promise<{
     fee,
     feeChangedAt,
     slotLimit,
+    paymentTimer,
   }
 }
 

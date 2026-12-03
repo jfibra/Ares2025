@@ -425,7 +425,7 @@ function noticeFor(result: Record<string, unknown> | null): Notice {
   }
 }
 
-const RegistrationPage = ({ slots = null }: { slots?: { limit: number; left: number } | null }) => {
+const RegistrationPage = ({ slots = null, timerOn = true }: { slots?: { limit: number; left: number } | null; timerOn?: boolean }) => {
   const reduce = useReducedMotion()
 
   const [stage, setStage] = useState<Stage>("email")
@@ -1430,10 +1430,14 @@ const RegistrationPage = ({ slots = null }: { slots?: { limit: number; left: num
                             received yet, this is the amount to pay.
                           </p>
                         ) : null}
-                        {receiptSentAt ? null : (
+                        {receiptSentAt ? null : timerOn ? (
                           <p className="mx-auto mt-4 max-w-md rounded-xl border border-[#b3261e]/25 bg-[#b3261e]/5 px-4 py-3 text-sm font-medium text-[#9a1c15]">
                             Please pay and upload your receipt within 3 days of registering. A registration that is still
                             unpaid after 3 days is removed, and you would need to register again.
+                          </p>
+                        ) : (
+                          <p className="mx-auto mt-4 max-w-md rounded-xl border border-[#d4a437]/60 bg-[#fdf3d7] px-4 py-3 text-sm font-medium text-[#4a3413]">
+                            Your slot is confirmed only after payment. Please pay and upload your receipt as soon as you can.
                           </p>
                         )}
                         <PaymentCard

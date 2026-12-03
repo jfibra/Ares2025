@@ -1,6 +1,8 @@
 import { getAdminTeamHandler, isAdminTeamRow, type AdminTeamHandler } from "@/lib/admin-team"
 import { adminTeamOf, type AdminTeam } from "@/lib/direct-teams"
 import { getRegistrationFee } from "@/lib/payments"
+import { getPaymentTimer } from "@/lib/payment-timer"
+import { DEFAULT_PAYMENT_TIMER, type PaymentTimer } from "@/lib/unpaid-rule"
 import { REGISTRATION_COLUMNS, type Registration, type TlPaymentAccount } from "@/lib/registrations"
 import { createSupabaseAdmin } from "@/lib/supabase-server"
 import { getTlPaymentDetails } from "@/lib/tl-payment"
@@ -13,6 +15,8 @@ export type TeamPortalData = {
   handler: AdminTeamHandler | null
   fee: number | null
   accounts: TlPaymentAccount[]
+  /** The admin's switch for the 3-day payment timer. */
+  paymentTimer: PaymentTimer
 }
 
 export async function loadTeamRegistrations(team: AdminTeam): Promise<Registration[]> {
@@ -27,11 +31,12 @@ export async function loadTeamRegistrations(team: AdminTeam): Promise<Registrati
 }
 
 export async function loadTeamPortal(team: AdminTeam): Promise<TeamPortalData> {
-  const [registrations, handler, fee, accounts] = await Promise.all([
+  const [registrations, handler, fee, accounts, paymentTimer] = await Promise.all([
     loadTeamRegistrations(team),
     getAdminTeamHandler(team).catch(() => null),
     getRegistrationFee().catch(() => null),
     getTlPaymentDetails("admin").catch(() => []),
+    getPaymentTimer().catch(() => DEFAULT_PAYMENT_TIMER),
   ])
-  return { registrations, handler, fee, accounts }
+  return { registrations, handler, fee, accounts, paymentTimer }
 }

@@ -3,6 +3,7 @@ import Navbar from "@/components/navbar"
 import Footer from "@/components/footer"
 import RegistrationGate from "@/components/registration-gate"
 import { getSlotStatus } from "@/lib/payments"
+import { getPaymentTimer } from "@/lib/payment-timer"
 
 // Rendered per request so the countdown starts from the real current time.
 export const dynamic = "force-dynamic"
@@ -33,10 +34,12 @@ export default async function Registration() {
     console.error("Registration page could not load the slots:", error)
     return null
   })
+  // With the admin's payment timer off, agents are not told about a 3-day deadline.
+  const timerOn = await getPaymentTimer().then((timer) => timer.on, () => true)
   return (
     <>
       <Navbar />
-      <RegistrationGate serverNow={Date.now()} slots={slots} />
+      <RegistrationGate serverNow={Date.now()} slots={slots} timerOn={timerOn} />
       <Footer />
     </>
   )

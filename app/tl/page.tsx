@@ -58,6 +58,7 @@ export default async function TeamLeaderPage() {
       initialRemittances={data?.remittances ?? []}
       initialFee={data?.fee ?? null}
       initialFeeChangedAt={data?.feeChangedAt ?? null}
+      initialPaymentTimer={data?.paymentTimer}
       initialPaymentDetails={paymentDetails}
       initialAdminAccounts={adminAccounts}
       loadFailed={!data}

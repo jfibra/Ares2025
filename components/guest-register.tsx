@@ -36,7 +36,7 @@ type LrAgent = { name: string; team: string }
  * first, to note whether the guest is an LR agent; either way they may register, and they pay
  * the ARES admin. `invite` is null when the link's code is missing or no longer valid.
  */
-export default function GuestRegister({ invite, invitedBy = null }: { invite: string | null; invitedBy?: string | null }) {
+export default function GuestRegister({ invite, invitedBy = null, timerOn = true }: { invite: string | null; invitedBy?: string | null; timerOn?: boolean }) {
   const [stage, setStage] = useState<Stage>("email")
   const [email, setEmail] = useState("")
   const [agent, setAgent] = useState<LrAgent | null>(null)
@@ -309,10 +309,14 @@ export default function GuestRegister({ invite, invitedBy = null }: { invite: st
                           received yet, this is the amount to pay.
                         </p>
                       ) : null}
-                      {receiptSentAt ? null : (
+                      {receiptSentAt ? null : timerOn ? (
                         <p className="mx-auto mt-4 max-w-md rounded-xl border border-[#b3261e]/25 bg-[#b3261e]/5 px-4 py-3 text-sm font-medium text-[#9a1c15]">
                           Please pay and upload your receipt within {UNPAID_WINDOW} of registering. A registration that is
                           still unpaid after {UNPAID_WINDOW} is removed, and you would need to register again.
+                        </p>
+                      ) : (
+                        <p className="mx-auto mt-4 max-w-md rounded-xl border border-[#d4a437]/60 bg-[#fdf3d7] px-4 py-3 text-sm font-medium text-[#4a3413]">
+                          Your slot is confirmed only after payment. Please pay and upload your receipt as soon as you can.
                         </p>
                       )}
                       <PaymentCard payment={payment} teamLeader={payee} contact={leaderContact} />

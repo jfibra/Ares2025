@@ -11,9 +11,16 @@ export const UNPAID_WINDOW = "3 days"
 // for time that passed before the rule existed.
 export const UNPAID_RULE_STARTS_AT = "2026-11-28T08:00:00+08:00" // Nov 28, 2026, 8:00 AM Philippine time, when registration opens
 
+/**
+ * The admin's switch for the timer. `since` is when the 3 days start counting for anyone who
+ * registered before it: the day the rule began, or the moment the admin last turned the timer on.
+ */
+export type PaymentTimer = { on: boolean; since: string }
+export const DEFAULT_PAYMENT_TIMER: PaymentTimer = { on: true, since: UNPAID_RULE_STARTS_AT }
+
 /** When an unpaid registration made at `registrationDate` is removed, in milliseconds. */
-export function paymentDeadlineMs(registrationDate: string): number {
-  const start = Math.max(new Date(registrationDate).getTime(), new Date(UNPAID_RULE_STARTS_AT).getTime())
+export function paymentDeadlineMs(registrationDate: string, since: string = UNPAID_RULE_STARTS_AT): number {
+  const start = Math.max(new Date(registrationDate).getTime(), new Date(UNPAID_RULE_STARTS_AT).getTime(), new Date(since).getTime())
   return start + UNPAID_HOURS * 3_600_000
 }
 

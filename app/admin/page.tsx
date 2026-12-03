@@ -53,6 +53,7 @@ export default async function AdminPage() {
       initialFee={data?.fee ?? null}
       initialFeeChangedAt={data?.feeChangedAt ?? null}
       initialSlotLimit={data?.slotLimit}
+      initialPaymentTimer={data?.paymentTimer}
       initialTeamLeaders={(teamLeaders.data ?? []) as TeamLeader[]}
       initialInviteToken={inviteToken}
       initialGuestInviteToken={guestInviteToken}

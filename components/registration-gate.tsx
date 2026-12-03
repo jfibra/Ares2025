@@ -14,7 +14,7 @@ export type SlotStatus = { limit: number; left: number } | null
  * `serverNow` gives the first paint the right numbers, and stands in for the device
  * clock when that clock is clearly wrong.
  */
-export default function RegistrationGate({ serverNow, slots }: { serverNow: number; slots: SlotStatus }) {
+export default function RegistrationGate({ serverNow, slots, timerOn = true }: { serverNow: number; slots: SlotStatus; timerOn?: boolean }) {
   const [secondsLeft, setSecondsLeft] = useState(() => secondsUntilOpen(serverNow))
 
   useEffect(() => {
@@ -37,5 +37,5 @@ export default function RegistrationGate({ serverNow, slots }: { serverNow: numb
     if (secondsLeft === 0) window.scrollTo({ top: 0 })
   }, [secondsLeft === 0])
 
-  return secondsLeft > 0 ? <RegistrationCountdown secondsLeft={secondsLeft} slots={slots} /> : <RegistrationPage slots={slots} />
+  return secondsLeft > 0 ? <RegistrationCountdown secondsLeft={secondsLeft} slots={slots} /> : <RegistrationPage slots={slots} timerOn={timerOn} />
 }

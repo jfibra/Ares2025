@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { BadgeCheck, Clock, Contact, Info, LogOut, RefreshCw, Ticket, Users } from "lucide-react"
@@ -8,6 +8,8 @@ import AdminManagedAgents from "@/components/admin-managed-agents"
 import AdminTeamHandlerForm, { type TeamHandler } from "@/components/admin-team-handler-form"
 import { GoldRule, Lotus, brownLattice, goldLattice, goldText } from "@/components/thai-ornaments"
 import type { Registration, TlPaymentAccount } from "@/lib/registrations"
+import { setPagePaymentTimer } from "@/components/payment-countdown"
+import { DEFAULT_PAYMENT_TIMER, type PaymentTimer } from "@/lib/unpaid-rule"
 
 // The dashboard of an admin-handled team's account (a secretary). It works like a team
 // leader's: agents waiting to pay, agents confirmed, and the contact details the agents are
@@ -17,13 +19,16 @@ const LOGO_URL = "https://filipinohomes123.s3.ap-southeast-1.amazonaws.com/ares/
 const moneyFormat = new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP" })
 const panel = "rounded-2xl border border-[#d4a437]/50 bg-white p-6 shadow-[0_24px_60px_-34px_rgba(58,13,42,0.5)] sm:p-8"
 
-type Data = { registrations: Registration[]; handler: TeamHandler | null; fee: number | null; accounts: TlPaymentAccount[] }
+type Data = { registrations: Registration[]; handler: TeamHandler | null; fee: number | null; accounts: TlPaymentAccount[]; paymentTimer?: PaymentTimer }
 
 export default function TeamPortal({ teamName, userLabel, initial }: { teamName: string; userLabel: string; initial: Data | null }) {
   const router = useRouter()
   const [rows, setRows] = useState(initial?.registrations ?? [])
   const [handler, setHandler] = useState(initial?.handler ?? null)
   const [fee, setFee] = useState(initial?.fee ?? null)
+  // The admin's timer switch: the countdowns on this page follow it.
+  const [paymentTimer, setPaymentTimer] = useState(initial?.paymentTimer ?? DEFAULT_PAYMENT_TIMER)
+  useEffect(() => setPagePaymentTimer(paymentTimer), [paymentTimer])
   const [accounts, setAccounts] = useState(initial?.accounts ?? [])
   const [busyKey, setBusyKey] = useState<string | null>(null)
   const [refreshing, setRefreshing] = useState(false)
@@ -52,6 +57,7 @@ export default function TeamPortal({ teamName, userLabel, initial }: { teamName:
         setHandler(result.handler)
         setFee(result.fee)
         setAccounts(result.accounts)
+        if (result.paymentTimer) setPaymentTimer(result.paymentTimer)
       }
     } catch (refreshError) {
       setError(refreshError instanceof Error ? refreshError.message : "Could not refresh.")

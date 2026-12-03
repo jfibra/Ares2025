@@ -1,8 +1,26 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useState, useSyncExternalStore } from "react"
 import { Clock, TriangleAlert } from "lucide-react"
-import { UNPAID_WINDOW, paymentDeadlineMs } from "@/lib/unpaid-rule"
+import { DEFAULT_PAYMENT_TIMER, UNPAID_WINDOW, paymentDeadlineMs, type PaymentTimer } from "@/lib/unpaid-rule"
+
+// The admin's timer switch for the page that is open. The dashboard sets it once it has loaded
+// its data, and every countdown on the page follows it.
+let pageTimer: PaymentTimer = DEFAULT_PAYMENT_TIMER
+const listeners = new Set<() => void>()
+const subscribe = (listener: () => void) => {
+  listeners.add(listener)
+  return () => listeners.delete(listener)
+}
+
+/** Called by a dashboard with the timer setting it loaded. */
+export function setPagePaymentTimer(timer: PaymentTimer) {
+  if (timer.on === pageTimer.on && timer.since === pageTimer.since) return
+  pageTimer = timer
+  listeners.forEach((listener) => listener())
+}
+
+export const usePagePaymentTimer = () => useSyncExternalStore(subscribe, () => pageTimer, () => DEFAULT_PAYMENT_TIMER)
 
 const deadlineFormat = new Intl.DateTimeFormat("en-PH", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Manila" })
 const two = (value: number) => String(value).padStart(2, "0")
@@ -13,7 +31,8 @@ const two = (value: number) => String(value).padStart(2, "0")
  * (the registration is then removed at the next hourly check).
  */
 export function PaymentCountdown({ registrationDate }: { registrationDate: string }) {
-  const deadline = paymentDeadlineMs(registrationDate)
+  const timer = usePagePaymentTimer()
+  const deadline = paymentDeadlineMs(registrationDate, timer.since)
   // Empty until the page is in the browser, so the server and the browser never disagree on the time.
   const [now, setNow] = useState<number | null>(null)
   useEffect(() => {
@@ -23,6 +42,17 @@ export function PaymentCountdown({ registrationDate }: { registrationDate: strin
   }, [])
 
   if (now === null) return <span className="text-xs text-[#7a6a4a]">…</span>
+
+  if (!timer.on) {
+    return (
+      <div className="min-w-[9.5rem]">
+        <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[#e3d3a8] bg-white px-2.5 py-1 text-xs font-bold text-[#6b4a12]">
+          <Clock size={13} /> No deadline
+        </span>
+        <p className="mt-1 whitespace-nowrap text-xs text-[#7a6a4a]">The payment timer is off.</p>
+      </div>
+    )
+  }
 
   const left = deadline - now
   const due = `Pay by ${deadlineFormat.format(new Date(deadline))}`

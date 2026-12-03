@@ -3,6 +3,7 @@ import { inviteEmail, inviteStatus, sendInviteBatch } from "@/lib/attendee-invit
 import { getAdmin } from "@/lib/auth"
 import { sendLoggedEmail } from "@/lib/mailer"
 import { getRegistrationFee } from "@/lib/payments"
+import { getPaymentTimer } from "@/lib/payment-timer"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -28,7 +29,8 @@ export async function POST(request: Request) {
   const body = await request.json().catch(() => null)
   try {
     if (body?.action === "test") {
-      await sendLoggedEmail("test", { to: admin, ...inviteEmail(await getRegistrationFee()) })
+      const timerOn = await getPaymentTimer().then((timer) => timer.on, () => true)
+      await sendLoggedEmail("test", { to: admin, ...inviteEmail(await getRegistrationFee(), timerOn) })
       return NextResponse.json({ success: true, sentTo: admin })
     }
     if (body?.action === "send") return NextResponse.json({ success: true, ...(await sendInviteBatch()) })
