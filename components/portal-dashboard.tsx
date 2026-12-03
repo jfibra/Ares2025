@@ -60,6 +60,7 @@ import EmailLogPanel from "@/components/email-log-panel"
 import PersonDetail, { type PersonTarget } from "@/components/person-detail"
 import AdminTeamAccounts, { type TeamAccount } from "@/components/admin-team-accounts"
 import AdminOverview from "@/components/admin-overview"
+import DailyReport from "@/components/daily-report"
 import { PaymentCountdown, setPagePaymentTimer } from "@/components/payment-countdown"
 import { FacebookLinkForm } from "@/components/facebook-link-form"
 import { ADMIN_TEAMS, adminTeamOf, isAdminTeam } from "@/lib/direct-teams"
@@ -88,7 +89,7 @@ import {
 const LOGO_URL = "https://filipinohomes123.s3.ap-southeast-1.amazonaws.com/ares/logo/ARES+Landscape+LOGO.png"
 
 type Role = "admin" | "tl"
-type Tab = "overview" | "qr" | "emails" | "pending" | "confirmed" | "remittances" | "leaders" | "assign" | "declined" | "guests" | "adminteam" | "settings" | "payment" | "payadmin"
+type Tab = "overview" | "report" | "qr" | "emails" | "pending" | "confirmed" | "remittances" | "leaders" | "assign" | "declined" | "guests" | "adminteam" | "settings" | "payment" | "payadmin"
 type Row = Record<string, unknown> & { id: number }
 type Column = {
   key: string
@@ -289,7 +290,7 @@ export default function PortalDashboard({
   const [expanded, setExpanded] = useState<number | null>(null)
   const [inviteToken, setInviteToken] = useState(initialInviteToken)
   const [guestInviteToken, setGuestInviteToken] = useState(initialGuestInviteToken)
-  const [tab, setTab] = useState<Tab>(role === "admin" ? "overview" : "pending")
+  const [tab, setTab] = useState<Tab>(role === "admin" ? "overview" : "report")
   // The person whose page is open (opened by clicking their row).
   const [detail, setDetail] = useState<PersonTarget | null>(null)
   const [query, setQuery] = useState("")
@@ -854,7 +855,7 @@ export default function PortalDashboard({
     setTab(next)
     setQuery("")
     setExpanded(null)
-    const key = { overview: "", qr: "", emails: "", pending: "registration_date", confirmed: "registration_date", remittances: "submitted_at", leaders: "created_at", declined: "declined_at", guests: "", adminteam: "", settings: "", assign: "", payment: "", payadmin: "" }[next]
+    const key = { overview: "", report: "", qr: "", emails: "", pending: "registration_date", confirmed: "registration_date", remittances: "submitted_at", leaders: "created_at", declined: "declined_at", guests: "", adminteam: "", settings: "", assign: "", payment: "", payadmin: "" }[next]
     setSort({ key, direction: "desc" })
   }
 
@@ -866,6 +867,7 @@ export default function PortalDashboard({
   const exportCsv = () => {
     const names: Record<Tab, string> = {
       overview: "",
+      report: "",
       qr: "",
       emails: "",
       pending: "pending-agents",
@@ -953,7 +955,7 @@ export default function PortalDashboard({
         { label: "Received by admin", icon: BadgeCheck, money: verifiedTotal },
       ]
   const tabs: { id: Tab; label: string; count?: number; icon?: typeof Users }[] = [
-    ...(isAdmin ? [{ id: "overview" as Tab, label: "Overview", icon: LayoutDashboard }] : []),
+    ...(isAdmin ? [{ id: "overview" as Tab, label: "Overview", icon: LayoutDashboard }] : [{ id: "report" as Tab, label: "Daily report", icon: LayoutDashboard }]),
     { id: "pending", label: "Pending", count: pending.length, icon: Clock },
     { id: "confirmed", label: isAdmin ? "Confirmed by TL" : "Confirmed", count: confirmed.length, icon: BadgeCheck },
     { id: "remittances", label: isAdmin ? "Received Payment" : "Remittances", count: isAdmin ? waiting.length : remittances.length, icon: Banknote },
@@ -1087,7 +1089,7 @@ export default function PortalDashboard({
   // On a phone each row is a card: these values need the card's full width.
   const wideOnCard = new Set(["agent_receipt_at", "reason", "status", "time_left", "team", "team_leader_name", "reference_no"])
 
-  const emptyText: Record<Exclude<Tab, "overview" | "qr" | "emails" | "settings" | "payment" | "payadmin" | "assign" | "guests" | "adminteam">, [string, string]> = {
+  const emptyText: Record<Exclude<Tab, "overview" | "report" | "qr" | "emails" | "settings" | "payment" | "payadmin" | "assign" | "guests" | "adminteam">, [string, string]> = {
     pending: isAdmin
       ? ["No agents waiting to pay", "Agents appear here after they register, until their team leader confirms their payment."]
       : ["No one waiting for you", "Your own registration and your agents' appear here until the payment is confirmed. Check each receipt and confirm once they pay you."],
@@ -1475,8 +1477,13 @@ export default function PortalDashboard({
             </div>
           ) : null}
 
-          {tab === "overview" ? (
+          {tab === "report" ? (
             <div className="mt-6">
+              <DailyReport registrations={rows} leaderEmails={leaderEmails} scope="team" />
+            </div>
+          ) : tab === "overview" ? (
+            <div className="mt-6 space-y-6">
+              <DailyReport registrations={rows} leaderEmails={leaderEmails} scope="all" />
               <AdminOverview registrations={rows} leaders={leaders} declines={declines} slotLimit={slotLimit} fee={fee} />
             </div>
           ) : tab === "qr" ? (
@@ -2739,7 +2746,8 @@ function PaymentTimerPanel({ timer, waiting, busy, onSave }: { timer: PaymentTim
       <h2 className="mt-2 text-2xl font-black text-[#2a1458]">Payment timer</h2>
       <p className="mt-3 max-w-xl leading-relaxed text-[#5c4a2a]">
         With the timer on, an agent has {UNPAID_WINDOW} from registering to pay and upload a receipt, or the registration is removed.
-        Turn it off to give everyone as long as they need: nobody is removed, and the countdowns disappear.
+        Turn it off to give everyone as long as they need: nobody is removed. Only you can see that it is off. Team leaders
+        and agents still see the {UNPAID_WINDOW} and the countdown as before.
       </p>
       <div
         role="status"
@@ -2788,7 +2796,7 @@ function PaymentTimerPanel({ timer, waiting, busy, onSave }: { timer: PaymentTim
       {confirming ? (
         <p className="mt-3 max-w-xl text-sm leading-relaxed text-[#6b4a12]">
           {timer.on
-            ? "Agents will no longer be told about a deadline, and no registration will be removed for not paying, until you turn it back on."
+            ? "No registration will be removed for not paying until you turn it back on. Team leaders and agents are not told: they keep seeing the same deadline."
             : `Everyone who has not paid gets a fresh ${UNPAID_WINDOW} starting now, including agents who registered while the timer was off. After that, unpaid registrations are removed again.`}
         </p>
       ) : null}

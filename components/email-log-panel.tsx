@@ -25,6 +25,7 @@ const KIND_LABEL: Record<string, string> = {
   invitation: "Pre-registration invitation",
   registered: "Payment received",
   removed: "Registration removed",
+  report: "Daily report",
   test: "Test",
 }
 const FILTERS = [

@@ -12,7 +12,10 @@ export type DirectoryAgent = {
   team_leader_name: string
   /** Best way to match the agent to a registered team leader. May be missing. */
   team_leader_email: string | null
-  /** True when the record names this very person as the leader of their team. */
+  /**
+   * True when the LR records mark this person as a team leader. A team can have several, though
+   * the record names only one of them as "the" leader of the team.
+   */
   is_team_leader: boolean
 }
 
@@ -44,7 +47,10 @@ function fromApi(record: Record<string, unknown>, email: string): DirectoryAgent
   if (!name || !teamName) return null
   const ownEmail = (str(record.email) || email).toLowerCase()
   const leaderEmail = str(leader.email).toLowerCase() || null
-  // A team leader's own record lists them as their team's leader: same email, or the same record id.
+  // The records flag every team leader. A team names only one leader, so the other leaders of a
+  // team with several are known by the flag alone. Older answers had no flag: there a leader is
+  // the one their team names, by the same email or the same record id.
+  const flagged = record.is_team_leader === true || record.is_team_leader === 1
   const sameId = str(record.id) !== "" && str(record.id) === str(leader.id)
   return {
     name,
@@ -53,7 +59,7 @@ function fromApi(record: Record<string, unknown>, email: string): DirectoryAgent
     team: teamName,
     team_leader_name: str(leader.completename),
     team_leader_email: leaderEmail,
-    is_team_leader: leaderEmail === ownEmail || sameId,
+    is_team_leader: flagged || leaderEmail === ownEmail || sameId,
   }
 }
 

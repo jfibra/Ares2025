@@ -4,6 +4,8 @@
 const LOGO_URL = "https://filipinohomes123.s3.ap-southeast-1.amazonaws.com/ares/logo/ARES+Landscape+LOGO.png"
 // One font for everything in an email.
 const SANS = "'Segoe UI',Helvetica,Arial,sans-serif"
+/** The one font every email uses, for emails that build their own tables. */
+export const EMAIL_FONT = SANS
 const GOLD_BAR = "background-color:#c9972f;background-image:linear-gradient(90deg,#8a6417,#f3d27a,#c9972f,#f3d27a,#8a6417);"
 
 export const escapeHtml = (value: string) =>

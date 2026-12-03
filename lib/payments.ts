@@ -6,7 +6,7 @@ import {
   type Remittance,
 } from "@/lib/registrations"
 import { createSupabaseAdmin } from "@/lib/supabase-server"
-import { getPaymentTimer } from "@/lib/payment-timer"
+import { getPaymentTimer, publicPaymentTimer } from "@/lib/payment-timer"
 import { DEFAULT_PAYMENT_TIMER, type PaymentTimer } from "@/lib/unpaid-rule"
 
 // Server only.
@@ -79,7 +79,7 @@ export async function loadDashboardData(teamLeaderId?: number): Promise<{
   /** When the fee last changed: unpaid registrations made before this now owe the new fee. */
   feeChangedAt: string | null
   slotLimit: number
-  /** The admin's switch for the 3-day payment timer. */
+  /** The 3-day payment timer. Only the admin is told when it is off; a team leader always gets "on". */
   paymentTimer: PaymentTimer
 }> {
   const supabase = createSupabaseAdmin()
@@ -105,7 +105,7 @@ export async function loadDashboardData(teamLeaderId?: number): Promise<{
     fee,
     feeChangedAt,
     slotLimit,
-    paymentTimer,
+    paymentTimer: teamLeaderId === undefined ? paymentTimer : publicPaymentTimer(paymentTimer),
   }
 }
 

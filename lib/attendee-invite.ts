@@ -1,7 +1,6 @@
 import { aresEmail, emailButton, emailHeading, emailNotice, emailParagraph, emailSteps } from "@/lib/email-layout"
 import { MailError, SITE_URL, hasFallbackMail, isLimitError, sendLoggedEmail } from "@/lib/mailer"
 import { getRegistrationFee } from "@/lib/payments"
-import { getPaymentTimer } from "@/lib/payment-timer"
 import { GENERAL_REGISTRATION_OPENS_AT, PRE_REGISTRATION_DATES } from "@/lib/registration-opening"
 import { createSupabaseAdmin } from "@/lib/supabase-server"
 import { UNPAID_WINDOW } from "@/lib/unpaid-rule"
@@ -74,13 +73,13 @@ const when = (iso: string) => {
   return `${part({ month: "long", day: "numeric", year: "numeric" })} (${part({ hour: "numeric", minute: "2-digit" }).toLowerCase()} PHT)`
 }
 
-export function inviteEmail(fee: number | null, timerOn = true) {
+export function inviteEmail(fee: number | null) {
   const general = when(GENERAL_REGISTRATION_OPENS_AT)
   const feeText = fee === null ? null : `₱${fee.toLocaleString("en-PH")}`
   const steps = [
     "Open the registration page and enter your LR email.",
     feeText ? `Pay the registration fee of ${feeText} per person.` : "Pay the registration fee.",
-    timerOn ? `Upload your receipt within ${UNPAID_WINDOW} of registering.` : "Upload your receipt.",
+    `Upload your receipt within ${UNPAID_WINDOW} of registering.`,
   ]
   const subject = "Welcome to ARES 2027: you are eligible for Pre-Registration"
   const text = [
@@ -98,7 +97,8 @@ export function inviteEmail(fee: number | null, timerOn = true) {
     "",
     "Registering does not secure your slot yet. Your slot is confirmed ONLY AFTER PAYMENT.",
     "",
-    ...(timerOn ? [`Unpaid registrations are removed after ${UNPAID_WINDOW} and shall be opened for other delegates.`, ""] : []),
+    `Unpaid registrations are removed after ${UNPAID_WINDOW} and shall be opened for other delegates.`,
+    "",
     "Steps",
     ...steps.map((step, index) => `${index + 1}. ${step}`),
     "",
@@ -120,7 +120,7 @@ export function inviteEmail(fee: number | null, timerOn = true) {
       ),
       emailButton("Register now", REGISTRATION_URL),
       emailParagraph(`Registering does not secure your slot yet. Your slot is confirmed ${strong("ONLY AFTER PAYMENT")}.`),
-      timerOn ? emailParagraph(`Unpaid registrations are removed after ${UNPAID_WINDOW} and shall be opened for other delegates.`) : "",
+      emailParagraph(`Unpaid registrations are removed after ${UNPAID_WINDOW} and shall be opened for other delegates.`),
       emailHeading("Steps"),
       emailSteps(steps.map((step) => step.replace("LR email", strong("LR email")).replace(feeText ?? "\u0000", strong(feeText ?? "")).replace(`within ${UNPAID_WINDOW}`, `within ${strong(UNPAID_WINDOW)}`))),
       emailNotice(`${strong("HURRY WHILE SLOTS ARE OPEN!")} Slots are limited and are given on a first come, first served basis.`),
@@ -161,7 +161,7 @@ export async function inviteStatus() {
 export async function sendInviteBatch(limit = INVITE_BATCH) {
   const supabase = createSupabaseAdmin()
   const [{ pending }, allowance] = await Promise.all([loadPending(), inviteAllowance()])
-  const message = inviteEmail(await getRegistrationFee(), await getPaymentTimer().then((timer) => timer.on, () => true))
+  const message = inviteEmail(await getRegistrationFee())
   let sent = 0
   let failed = 0
   let rejected = 0

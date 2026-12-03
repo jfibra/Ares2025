@@ -1,7 +1,7 @@
 import { getAdminTeamHandler, isAdminTeamRow, type AdminTeamHandler } from "@/lib/admin-team"
 import { adminTeamOf, type AdminTeam } from "@/lib/direct-teams"
 import { getRegistrationFee } from "@/lib/payments"
-import { getPaymentTimer } from "@/lib/payment-timer"
+import { getPaymentTimer, publicPaymentTimer } from "@/lib/payment-timer"
 import { DEFAULT_PAYMENT_TIMER, type PaymentTimer } from "@/lib/unpaid-rule"
 import { REGISTRATION_COLUMNS, type Registration, type TlPaymentAccount } from "@/lib/registrations"
 import { createSupabaseAdmin } from "@/lib/supabase-server"
@@ -15,7 +15,7 @@ export type TeamPortalData = {
   handler: AdminTeamHandler | null
   fee: number | null
   accounts: TlPaymentAccount[]
-  /** The admin's switch for the 3-day payment timer. */
+  /** The 3-day payment timer as a team account sees it: always on. */
   paymentTimer: PaymentTimer
 }
 
@@ -38,5 +38,6 @@ export async function loadTeamPortal(team: AdminTeam): Promise<TeamPortalData> {
     getTlPaymentDetails("admin").catch(() => []),
     getPaymentTimer().catch(() => DEFAULT_PAYMENT_TIMER),
   ])
-  return { registrations, handler, fee, accounts, paymentTimer }
+  // A team account is not the admin: it is never told that the timer is off.
+  return { registrations, handler, fee, accounts, paymentTimer: publicPaymentTimer(paymentTimer) }
 }
