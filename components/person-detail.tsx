@@ -183,7 +183,8 @@ export default function PersonDetail({
   }
 
   /** The guest link of one person (a team leader or an agent) and the guests who came through it. Admin only. */
-  const guestSection = (ownerName: string, code: string | null, guests: Registration[], ownerIsLeader = false) => {
+  /** `agentLeader`: for an agent's link, the team leader who handles that agent (and so their guests); null when the admin does. */
+  const guestSection = (ownerName: string, code: string | null, guests: Registration[], ownerIsLeader = false, agentLeader: string | null = null) => {
     const link = code ? `${origin}/guest/${code}` : ""
     // A team leader's link is for one guest: the guest who registered through this one, if any.
     const usedBy = ownerIsLeader && code ? (guests.find((guest) => guest.guest_link_code === code) ?? null) : null
@@ -197,7 +198,9 @@ export default function PersonDetail({
           guest, so you know who invited them.{" "}
           {ownerIsLeader
             ? `Each link is for one guest only: once a guest has registered through it, nobody else can. The guest appears on ${ownerName}'s dashboard and pays ${ownerName}, who confirms the payment like for one of their agents. You can take a guest back in the Guests page.`
-            : "Guests still pay you unless you put them on a team in the Guests page."}
+            : agentLeader
+              ? `These guests appear on the dashboard of ${ownerName}'s team leader, ${agentLeader}, and pay them. You can take a guest back in the Guests page.`
+              : "Guests still pay you unless you put them on a team in the Guests page."}
         </p>
         {error ? (
           <p role="alert" className="mt-3 flex items-start gap-2 rounded-xl border border-[#b3261e]/25 bg-[#b3261e]/5 px-4 py-3 text-sm font-medium text-[#9a1c15]">
@@ -424,7 +427,7 @@ export default function PersonDetail({
               .
             </p>
           ) : (
-            guestSection(row.name, row.guest_code, ownGuests)
+            guestSection(row.name, row.guest_code, ownGuests, false, row.team_leader_id !== null ? row.team_leader_name : null)
           )
         ) : null}
       </>

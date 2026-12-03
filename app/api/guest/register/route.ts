@@ -17,7 +17,8 @@ const fail = (message: string, status = 400, field?: string) => NextResponse.jso
 /**
  * Special registration for a guest, through a private link. Whether the guest is an LR agent is
  * checked here again, never taken from the browser. A guest who comes through a team leader's
- * own link is handled by that team leader, like one of their agents; any other guest pays the admin.
+ * own link, or through the link of one of that team leader's agents, is handled by that team
+ * leader, like one of their agents; any other guest pays the admin.
  * Sent as a form, because it carries a formal photo of each person joining.
  */
 export async function POST(request: Request) {
@@ -74,7 +75,7 @@ export async function POST(request: Request) {
       return fail("Only 1 slot is left, so only one of you can register. Please choose who is joining.", 400, "attending")
     }
 
-    // A team leader's own guest is theirs to handle: on their dashboard, paying them.
+    // A team leader's own guest, or their agent's guest, is theirs to handle: on their dashboard, paying them.
     const handler = await guestHandlerFor(invite)
 
     const photoPaths = await storePhotos(photos)

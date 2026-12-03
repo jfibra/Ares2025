@@ -71,6 +71,7 @@ type Expired = {
   email: string
   guest_type: string | null
   guest_of_team_leader_id: number | null
+  guest_of_registration_id: number | null
   agent_receipt_path: string | null
   photo_paths: string[] | null
 }
@@ -84,6 +85,11 @@ async function guestReturn(gone: Expired): Promise<{ url: string; leader: string
       ? await createSupabaseAdmin().from("registrations").select("id", { count: "exact", head: true }).eq("guest_link_code", data.guest_code)
       : { count: null }
     if (data?.guest_code && !count) return { url: `${SITE_URL}/guest/${data.guest_code}`, leader: data.name }
+  }
+  // An agent's guest goes back through that agent's link, and pays the agent's team leader.
+  if (gone.guest_of_registration_id !== null) {
+    const { data } = await createSupabaseAdmin().from("registrations").select("guest_code,team_leader_name").eq("id", gone.guest_of_registration_id).maybeSingle()
+    if (data?.guest_code) return { url: `${SITE_URL}/guest/${data.guest_code}`, leader: data.team_leader_name ?? null }
   }
   return { url: `${SITE_URL}/guest/${await getGuestInviteCode()}`, leader: null }
 }
@@ -127,7 +133,7 @@ export async function removeUnpaidRegistrations(now = Date.now()) {
       .eq("payment_status", "unpaid")
       .eq("confirmed_by_tl", false)
       .is("agent_receipt_at", null)
-      .select("id,name,email,guest_type,guest_of_team_leader_id,agent_receipt_path,photo_paths")
+      .select("id,name,email,guest_type,guest_of_team_leader_id,guest_of_registration_id,agent_receipt_path,photo_paths")
       .maybeSingle()
     if (deleteError) {
       console.error(`Could not remove unpaid registration ${row.id}:`, deleteError)

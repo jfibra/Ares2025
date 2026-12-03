@@ -100,12 +100,22 @@ export async function resolveGuestInvite(candidate: unknown): Promise<GuestInvit
 
 /**
  * Who handles a guest who comes through this link: takes the payment, confirms it, and sees the
- * guest on their dashboard. A team leader's own link: that team leader (in a team with several
- * leaders, the one whose dashboard they share). Any other link: null, which means the admin.
+ * guest on their dashboard.
+ * - A team leader's own link: that team leader.
+ * - A registered agent's own link: that agent's team leader.
+ * (In a team with several leaders, the one whose dashboard they share.)
+ * - The admin's general link, or an agent the admin handles: null, which means the admin.
  */
 export async function guestHandlerFor(invite: GuestInvite): Promise<TeamLeader | null> {
-  if (!invite.leader) return null
-  const { data, error } = await createSupabaseAdmin().from("team_leaders").select(TEAM_LEADER_COLUMNS).eq("id", invite.leader.id).maybeSingle()
+  const supabase = createSupabaseAdmin()
+  let leaderId = invite.leader?.id ?? null
+  if (leaderId === null && invite.agent) {
+    const { data: inviter, error: inviterError } = await supabase.from("registrations").select("team_leader_id").eq("id", invite.agent.id).maybeSingle()
+    if (inviterError) throw inviterError
+    leaderId = inviter?.team_leader_id ?? null
+  }
+  if (leaderId === null) return null
+  const { data, error } = await supabase.from("team_leaders").select(TEAM_LEADER_COLUMNS).eq("id", leaderId).maybeSingle()
   if (error) throw error
   return data ? dashboardLeaderOf(data as TeamLeader) : null
 }

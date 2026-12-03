@@ -43,7 +43,7 @@ const COPY = {
   },
   guests: {
     heading: "Registered guests",
-    intro: "Guests who registered through the guest link, or whom you registered. A guest who came through a team leader's own guest link is handled by that team leader: they take the payment and confirm it, like one of their own agents. Any other guest pays you directly, unless you put them on a team under \"Handled by\".",
+    intro: "Guests who registered through the guest link, or whom you registered. A guest who came through a team leader's own guest link, or the link of one of their agents, is handled by that team leader: they take the payment and confirm it, like one of their own agents. Any other guest pays you directly, unless you put them on a team under \"Handled by\".",
     column: "LR agent?",
     handler: "Handled by",
     empty: "No guest has registered yet. Share the guest registration link above.",
