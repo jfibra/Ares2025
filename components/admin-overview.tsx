@@ -2,6 +2,8 @@
 
 import { useMemo } from "react"
 import { Building2, Shirt, Sparkles, Ticket, UserCog, Users } from "lucide-react"
+import { Pager, usePaged } from "@/components/pager"
+import { FilterBar, useTableFilters, type TableFilter } from "@/components/table-filters"
 import { CornerFlourish, GoldRule, Lotus, goldLattice, goldText } from "@/components/thai-ornaments"
 import { POLO_SHIRT_SIZES, type Registration, type TeamLeader, type TlDecline } from "@/lib/registrations"
 
@@ -157,6 +159,43 @@ export default function AdminOverview({
 
   // Bars: the biggest teams first; the rest stay in the table below.
   const chartTeams = stats.teamRows.filter((team) => team.leaderPeople + team.agentPeople > 0).slice(0, 8)
+  const teamFilters = useMemo(
+    (): TableFilter<TeamRow>[] => [
+      {
+        key: "leader",
+        label: "Team leader",
+        all: "With or without team leader",
+        options: [
+          { value: "yes", label: "Team leader registered" },
+          { value: "no", label: "No team leader registered" },
+        ],
+        test: (team, value) => Boolean(team.leader) === (value === "yes"),
+      },
+      {
+        key: "unpaid",
+        label: "Payment",
+        all: "Paid or not",
+        options: [
+          { value: "yes", label: "Has people not paid" },
+          { value: "no", label: "Everyone paid" },
+        ],
+        test: (team, value) => team.unpaid > 0 === (value === "yes"),
+      },
+      {
+        key: "agents",
+        label: "Agents",
+        all: "Any number of agents",
+        options: [
+          { value: "yes", label: "Has agents registered" },
+          { value: "no", label: "No agents yet" },
+        ],
+        test: (team, value) => team.agents > 0 === (value === "yes"),
+      },
+    ],
+    [],
+  )
+  const teamFiltering = useTableFilters(stats.teamRows, teamFilters)
+  const teamPages = usePaged(teamFiltering.filtered, teamFiltering.signature)
   const longest = Math.max(1, ...chartTeams.map((team) => team.leaderPeople + team.agentPeople))
 
   // The site's own surfaces: deep purple, maroon, bronze and gold, each with the gold lattice.
@@ -380,9 +419,21 @@ export default function AdminOverview({
         <h2 id="overview-teams" className={heading}>
           By team
         </h2>
+        {stats.teamRows.length ? (
+          <FilterBar
+            filters={teamFiltering.filters}
+            values={teamFiltering.values}
+            activeCount={teamFiltering.activeCount}
+            onChange={teamFiltering.set}
+            onClear={teamFiltering.clear}
+            className="mt-4"
+          />
+        ) : null}
         <div className="mt-4 overflow-hidden rounded-2xl border border-[#d4a437]/50 bg-white shadow-[0_24px_60px_-34px_rgba(58,13,42,0.5)]">
           {stats.teamRows.length === 0 ? (
             <p className="px-5 py-10 text-center text-sm text-[#7a6a4a]">No team has anyone registered yet.</p>
+          ) : teamFiltering.filtered.length === 0 ? (
+            <p className="px-5 py-10 text-center text-sm text-[#7a6a4a]">No team matches these filters. Clear the filters above to see every team.</p>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full border-collapse text-sm text-[#2a1458]">
@@ -396,9 +447,9 @@ export default function AdminOverview({
                   </tr>
                 </thead>
                 <tbody>
-                  {stats.teamRows.map((team, index) => (
+                  {teamPages.pageRows.map((team, index) => (
                     <tr key={team.team} className="border-t border-[#f1e6c8] align-top odd:bg-white even:bg-[#fdfaf1]">
-                      <td className={`${cell} tabular-nums text-[#a89a7c]`}>{index + 1}</td>
+                      <td className={`${cell} tabular-nums text-[#a89a7c]`}>{teamPages.start + index + 1}</td>
                       <td className={`${cell} min-w-[11rem] max-w-[18rem] break-words font-semibold text-[#2a1458]`}>{team.team}</td>
                       <td className={`${cell} min-w-[11rem] max-w-[18rem] break-words`}>
                         {team.leader ?? <span className="text-[#7a6a4a]">No team leader registered</span>}
@@ -420,7 +471,15 @@ export default function AdminOverview({
             </div>
           )}
         </div>
-        <p className="mt-3 text-xs text-[#7a6a4a]">Paid and Not paid count people. Guests who are not on a team are not listed here.</p>
+        <Pager
+          page={teamPages.page}
+          pages={teamPages.pages}
+          start={teamPages.start}
+          total={teamPages.total}
+          onPage={teamPages.setPage}
+          noun="teams"
+          note="Paid and Not paid count people. Guests who are not on a team are not listed here."
+        />
       </section>
     </div>
   )

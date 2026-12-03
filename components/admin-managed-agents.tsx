@@ -1,6 +1,9 @@
 "use client"
 
+import { useMemo } from "react"
 import { CheckCircle2, ImageIcon, Loader2, Receipt, Trash2, Undo2 } from "lucide-react"
+import { Pager, usePaged } from "@/components/pager"
+import { FilterBar, optionsFrom, useTableFilters, type TableFilter } from "@/components/table-filters"
 import { PaymentCountdown } from "@/components/payment-countdown"
 import { poloQuantity, poloSizesLabel, splitCouple, type Registration, type TeamLeader } from "@/lib/registrations"
 import { isOnPaymentClock } from "@/lib/unpaid-rule"
@@ -92,6 +95,34 @@ export default function AdminManagedAgents({
         ? (inviters.find((person) => person.id === agent.guest_of_registration_id)?.name ?? null)
         : null
   const unpaid = agents.filter((agent) => agent.payment_status === "unpaid").length
+  // The drop-down filters above the table.
+  const filterList = useMemo((): TableFilter<Registration>[] => {
+    const yesNo = (key: string, label: string, all: string, yes: string, no: string, has: (agent: Registration) => boolean): TableFilter<Registration> => ({
+      key,
+      label,
+      all,
+      options: [
+        { value: "yes", label: yes },
+        { value: "no", label: no },
+      ],
+      test: (agent, value) => has(agent) === (value === "yes"),
+    })
+    return [
+      { key: "team", label: "Team", all: "All teams", options: optionsFrom(agents, (agent) => agent.team), test: (agent, value) => agent.team.trim() === value },
+      yesNo("paid", "Payment", "Paid or not", "Paid", "Not paid", (agent) => agent.payment_status !== "unpaid"),
+      yesNo("receipt", "Receipt", "With or without receipt", "Receipt uploaded", "No receipt yet", (agent) => Boolean(agent.agent_receipt_at)),
+      yesNo("photo", "Photo", "With or without photo", "Has photo", "No photo", (agent) => agent.photo_count > 0),
+      ...(variant === "guests"
+        ? [
+            yesNo("lr", "LR agent", "LR agent or not", "LR agent", "Not in LR", (agent) => agent.guest_type === "lr_agent"),
+            yesNo("handler", "Handled by", "Handled by anyone", "Handled by a team leader", "Handled by the ARES admin", (agent) => agent.team_leader_id !== null),
+          ]
+        : []),
+    ]
+  }, [agents, variant])
+  const filtering = useTableFilters(agents, filterList)
+  const shown = filtering.filtered
+  const paged = usePaged(shown, filtering.signature)
   const copy = COPY[variant]
 
   return (
@@ -109,11 +140,17 @@ export default function AdminManagedAgents({
         ) : null}
       </p>
 
+      {agents.length ? (
+        <FilterBar filters={filtering.filters} values={filtering.values} activeCount={filtering.activeCount} onChange={filtering.set} onClear={filtering.clear} className="mt-4" />
+      ) : null}
+
       <div className="mt-4 overflow-hidden rounded-2xl border border-[#d4a437]/50 bg-white shadow-[0_24px_60px_-34px_rgba(58,13,42,0.5)]">
         {agents.length === 0 ? (
           <p className="px-5 py-10 text-center text-sm text-[#7a6a4a]">
             {emptyText ?? copy.empty}
           </p>
+        ) : shown.length === 0 ? (
+          <p className="px-5 py-10 text-center text-sm text-[#7a6a4a]">Nothing matches these filters. Clear the filters above to see everyone.</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full border-collapse text-sm text-[#2a1a3d]">
@@ -133,7 +170,7 @@ export default function AdminManagedAgents({
                 </tr>
               </thead>
               <tbody>
-                {agents.map((agent, index) => {
+                {paged.pageRows.map((agent, index) => {
                   const busy = busyKey === `registration-${agent.id}`
                   const paid = agent.payment_status !== "unpaid"
                   // A guest on a team is their team leader's to confirm, and the money reaches the admin in a remittance.
@@ -152,7 +189,7 @@ export default function AdminManagedAgents({
                       title={onOpen ? "Click to open the full details" : undefined}
                       className={`border-t border-[#f1e6c8] align-top odd:bg-white even:bg-[#fdfaf1] ${onOpen ? "cursor-pointer hover:bg-[#fdf3d7]" : ""} ${busy ? "opacity-55" : ""}`}
                     >
-                      <td className="px-4 py-4 text-right tabular-nums text-[#a89a7c]">{index + 1}</td>
+                      <td className="px-4 py-4 text-right tabular-nums text-[#a89a7c]">{paged.start + index + 1}</td>
                       <td className="min-w-[13rem] max-w-[19rem] break-words px-4 py-4">
                         <p className="font-semibold leading-snug text-[#2a1458]">{agent.name}</p>
                         <a href={`mailto:${agent.email}`} className="mt-0.5 block break-all text-xs text-[#0078b6] hover:underline">
@@ -315,6 +352,15 @@ export default function AdminManagedAgents({
           </div>
         )}
       </div>
+      <Pager
+        page={paged.page}
+        pages={paged.pages}
+        start={paged.start}
+        total={paged.total}
+        onPage={paged.setPage}
+        noun="registrations"
+        note={filtering.activeCount && shown.length < agents.length ? `Your filters match ${shown.length.toLocaleString()} of ${agents.length.toLocaleString()}.` : undefined}
+      />
     </section>
   )
 }

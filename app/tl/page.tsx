@@ -1,7 +1,7 @@
 import type { Metadata } from "next"
 import { redirect } from "next/navigation"
 import PortalDashboard from "@/components/portal-dashboard"
-import { getTeamLeader, getTeamLeaderAccount } from "@/lib/auth"
+import { getAccountOpener, getTeamLeader, getTeamLeaderAccount } from "@/lib/auth"
 import { dashboardMembers } from "@/lib/co-leaders"
 import { loadDashboardData } from "@/lib/payments"
 import { createSupabaseAdmin } from "@/lib/supabase-server"
@@ -54,6 +54,7 @@ export default async function TeamLeaderPage() {
       initialContactNumber={leader.agent_contact_number || leader.contact_number}
       sharedWith={members.length > 1 ? members.map((member) => member.name) : null}
       ownDeclineReason={decline?.reason ?? null}
+      openedByAdmin={await getAccountOpener().catch(() => null)}
       initialRegistrations={data?.registrations ?? []}
       initialRemittances={data?.remittances ?? []}
       initialFee={data?.fee ?? null}

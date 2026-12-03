@@ -105,7 +105,8 @@ export default function DailyReport({
                 <tr key={day.key} className={`border-b border-[#f1e6c8] last:border-0 ${day.isToday ? "bg-[#fdf8ea]" : ""}`}>
                   <th scope="row" className="py-2 pl-2 pr-2 font-semibold text-[#2a1458]">
                     <span className="whitespace-nowrap">{day.label}</span>
-                    {day.isToday ? <span className="ml-2 whitespace-nowrap rounded-full bg-[#2a1458] px-2 py-0.5 text-xs font-semibold text-[#fbe7a1]">Today</span> : null}
+                    {/* On a phone the highlighted row says it; the badge would push the last column off the screen. */}
+                    {day.isToday ? <span className="ml-2 hidden whitespace-nowrap rounded-full bg-[#2a1458] px-2 py-0.5 text-xs font-semibold text-[#fbe7a1] sm:inline-block">Today</span> : null}
                   </th>
                   <td className="px-2 py-2 text-right font-bold tabular-nums text-[#2a1458]">{count(day.registered)}</td>
                   <td className="px-2 py-2 text-right tabular-nums text-[#3d2a0c]">{count(day.paid)}</td>

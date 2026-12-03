@@ -25,9 +25,14 @@ function signingKey() {
 
 const sign = (payload: string) => createHmac("sha256", signingKey()).update(payload).digest("base64url")
 
-export function setSession(email: string, role: Role) {
+/**
+ * `openedBy` is set when an admin opens a team leader's account from the admin dashboard: the
+ * admin's own email. It travels inside the signed cookie, so it cannot be added or changed in
+ * the browser, and it is what lets them go back to the admin dashboard without signing in again.
+ */
+export function setSession(email: string, role: Role, openedBy?: string) {
   const payload = Buffer.from(
-    JSON.stringify({ email, role, exp: Math.floor(Date.now() / 1000) + MAX_AGE_SECONDS }),
+    JSON.stringify({ email, role, exp: Math.floor(Date.now() / 1000) + MAX_AGE_SECONDS, ...(openedBy ? { by: openedBy } : {}) }),
   ).toString("base64url")
   cookies().set(SESSION_COOKIE, `${payload}.${sign(payload)}`, {
     httpOnly: true,
@@ -42,7 +47,7 @@ export function clearSession() {
   cookies().delete(SESSION_COOKIE)
 }
 
-function readSession(): { email: string; role: Role } | null {
+function readSession(): { email: string; role: Role; openedBy: string | null } | null {
   const token = cookies().get(SESSION_COOKIE)?.value
   if (!token) return null
   const [payload, signature] = token.split(".")
@@ -51,10 +56,11 @@ function readSession(): { email: string; role: Role } | null {
   const given = Buffer.from(signature)
   if (expected.length !== given.length || !timingSafeEqual(expected, given)) return null
   try {
-    const { email, role, exp } = JSON.parse(Buffer.from(payload, "base64url").toString())
+    const { email, role, exp, by } = JSON.parse(Buffer.from(payload, "base64url").toString())
     if (typeof email !== "string" || typeof exp !== "number" || exp < Date.now() / 1000) return null
     if (role !== "admin" && role !== "tl" && role !== "team") return null
-    return { email, role }
+    // Only a team leader's account can be opened by an admin.
+    return { email, role, openedBy: role === "tl" && typeof by === "string" && by ? by : null }
   } catch {
     return null
   }
@@ -91,7 +97,19 @@ export async function getAdmin(): Promise<string | null> {
 export async function getTeamLeaderAccount(): Promise<TeamLeader | null> {
   const session = readSession()
   if (!session || session.role !== "tl") return null
+  // Opened by an admin: it ends the moment that person stops being an admin.
+  if (session.openedBy && !(await isAllowedAdmin(session.openedBy))) return null
   return findTeamLeaderByEmail(session.email)
+}
+
+/**
+ * The admin who opened the team leader's account that is signed in now, or null when the team
+ * leader signed in themselves (or nobody is signed in). Re-checks the admin list.
+ */
+export async function getAccountOpener(): Promise<string | null> {
+  const session = readSession()
+  if (!session?.openedBy) return null
+  return (await isAllowedAdmin(session.openedBy)) ? session.openedBy : null
 }
 
 /**

@@ -26,6 +26,7 @@ import {
   Info,
   Link2,
   Loader2,
+  LogIn,
   LogOut,
   Mail,
   QrCode,
@@ -36,6 +37,7 @@ import {
   Settings,
   Sparkles,
   Trash2,
+  ShieldAlert,
   Undo2,
   UserCog,
   Users,
@@ -68,6 +70,8 @@ import { DEFAULT_PAYMENT_TIMER, UNPAID_WINDOW, isOnPaymentClock, paymentDeadline
 import { OwnTicketCard } from "@/components/own-ticket-fields"
 import PastAttendeesPanel from "@/components/past-attendees-panel"
 import TlAssignPanel from "@/components/tl-assign-panel"
+import { Pager, usePaged } from "@/components/pager"
+import { FilterBar, optionsFrom, useTableFilters, type TableFilter } from "@/components/table-filters"
 import { GoldRule, Lotus, brownLattice, goldLattice, goldText } from "@/components/thai-ornaments"
 import {
   CURRENCY,
@@ -225,6 +229,7 @@ export default function PortalDashboard({
   ownEmail,
   ownName,
   ownDeclineReason = null,
+  openedByAdmin = null,
   loadFailed,
 }: {
   role: Role
@@ -257,6 +262,8 @@ export default function PortalDashboard({
   ownName?: string
   /** Team leader: the reason they gave when they registered as not attending. */
   ownDeclineReason?: string | null
+  /** Team leader's dashboard opened by an admin from the admin dashboard: that admin's email. */
+  openedByAdmin?: string | null
   loadFailed: boolean
 }) {
   const router = useRouter()
@@ -373,6 +380,23 @@ export default function PortalDashboard({
       setBusyKey(null)
     }
   }
+
+  /** Admin: open a team leader's account in this browser, to see and do what they can. */
+  const openLeaderAccount = (leaderId: number) =>
+    run(`open-${leaderId}`, "Could not open this account.", async () => {
+      const result = await call(`/api/admin/team-leaders/${leaderId}/open`, { method: "POST" })
+      // A full page load, so nothing of the admin dashboard is left on screen.
+      if (result) window.location.assign(result.home || "/tl")
+    })
+
+  /** An admin who opened this team leader's account goes back to the admin dashboard. */
+  const backToAdmin = () =>
+    run("back-to-admin", "Could not go back to the admin dashboard.", async () => {
+      const response = await fetch("/api/auth/return", { method: "POST" })
+      const result = await response.json().catch(() => null)
+      if (!response.ok || !result?.success) throw new Error(result?.message || "Could not go back to the admin dashboard. Please sign in again.")
+      window.location.assign(result.home || "/admin")
+    })
 
   const refresh = async () => {
     setRefreshing(true)
@@ -850,13 +874,110 @@ export default function PortalDashboard({
     return pending.map((r) => ({ ...r, polo_quantity: poloQuantity(r), amount_due: fee === null ? null : fee * r.attendee_count }))
   }, [tab, leaders, declines, agentCounts, confirmed, pending, remittances, fee])
 
+  // The drop-down filters above the list. Each tab has its own; they work together with the search box.
+  const tableFilters = useMemo((): TableFilter<Row>[] => {
+    const yesNo = (key: string, label: string, all: string, yes: string, no: string, has: (r: Row) => boolean): TableFilter<Row> => ({
+      key,
+      label,
+      all,
+      options: [
+        { value: "yes", label: yes },
+        { value: "no", label: no },
+      ],
+      test: (r, value) => has(r) === (value === "yes"),
+    })
+    const byValue = (key: string, label: string, all: string): TableFilter<Row> => ({
+      key,
+      label,
+      all,
+      options: optionsFrom(source, (r) => r[key]),
+      test: (r, value) => String(r[key] ?? "").trim() === value,
+    })
+    if (tab === "leaders") {
+      const attending = new Set(rows.map((r) => r.email.toLowerCase()))
+      return [
+        byValue("team", "Team", "All teams"),
+        yesNo("attending", "Own registration", "Attending or not", "Attending", "Not registered themselves", (l) => attending.has(String(l.email).toLowerCase())),
+        {
+          key: "agents",
+          label: "Agents",
+          all: "Any number of agents",
+          options: [
+            { value: "waiting", label: "Has agents waiting to pay" },
+            { value: "some", label: "Has agents" },
+            { value: "none", label: "No agents yet" },
+          ],
+          test: (l, value) => {
+            const waiting = Number(l.pending_agents) || 0
+            const all = waiting + (Number(l.confirmed_agents) || 0)
+            return value === "waiting" ? waiting > 0 : value === "some" ? all > 0 : all === 0
+          },
+        },
+      ]
+    }
+    if (tab === "declined") return [byValue("team", "Team", "All teams")]
+    if (tab === "remittances") {
+      return [
+        {
+          key: "status",
+          label: "Status",
+          all: "Any status",
+          options: (Object.keys(remittanceBadge) as Remittance["status"][])
+            .filter((status) => source.some((r) => r.status === status))
+            .map((status) => ({ value: status, label: remittanceBadge[status].label })),
+          test: (r, value) => r.status === value,
+        },
+        ...(isAdmin ? [byValue("team_leader_name", "Team leader", "All team leaders")] : []),
+        byValue("method", "Payment method", "Any method"),
+        yesNo("receipt", "Receipt", "With or without receipt", "Receipt attached", "No receipt", (r) => Boolean(r.has_receipt)),
+      ]
+    }
+    if (tab !== "pending" && tab !== "confirmed") return []
+    const kind = (r: Row) => (isLeaderRow(r) ? "leader" : r.guest_type ? "guest" : "agent")
+    return [
+      ...(isAdmin ? [byValue("team", "Team", "All teams")] : []),
+      {
+        key: "kind",
+        label: "Who",
+        all: "Everyone",
+        options: [
+          { value: "agent", label: "Agents" },
+          { value: "leader", label: isAdmin ? "Team leaders" : "My own registration" },
+          { value: "guest", label: "Guests" },
+        ].filter((option) => source.some((r) => kind(r) === option.value)),
+        test: (r, value) => kind(r) === value,
+      },
+      ...(tab === "confirmed"
+        ? [
+            {
+              key: "payment_status",
+              label: "Payment",
+              all: "Any payment",
+              options: (Object.keys(paymentBadge) as PaymentStatus[])
+                .filter((status) => source.some((r) => r.payment_status === status))
+                .map((status) => ({ value: status, label: paymentBadge[status].label })),
+              test: (r: Row, value: string) => r.payment_status === value,
+            },
+          ]
+        : []),
+      yesNo("receipt", "Receipt", "With or without receipt", "Receipt uploaded", "No receipt yet", (r) => Boolean(r.agent_receipt_at)),
+      yesNo("photo", "Photo", "With or without photo", "Has photo", "No photo", (r) => (Number(r.photo_count) || 0) > 0),
+      yesNo("joining", "Joining", "1 or 2 people", "2 people", "1 person", (r) => Number(r.attendee_count) === 2),
+    ]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, source, rows, isAdmin, leaderEmails])
+  const filtering = useTableFilters(source, tableFilters, tab)
+
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase()
     const searchable = ["name", "email", "team", "reason", "contact_number", "whatsapp_number", "team_leader_name", "reference_no", "method"]
-    const filtered = q ? source.filter((r) => searchable.some((k) => String(r[k] ?? "").toLowerCase().includes(q))) : source
+    const filtered = q ? filtering.filtered.filter((r) => searchable.some((k) => String(r[k] ?? "").toLowerCase().includes(q))) : filtering.filtered
     const factor = sort.direction === "asc" ? 1 : -1
     return [...filtered].sort((a, b) => compareValues(a[sort.key], b[sort.key]) * factor || b.id - a.id)
-  }, [source, query, sort])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filtering.filtered, query, sort])
+  // Ten rows at a time. A new tab, search, filter or sort starts again from page 1.
+  const paged = usePaged(visible, `${tab}|${query}|${filtering.signature}|${sort.key}|${sort.direction}`)
 
   const changeTab = (next: Tab) => {
     setTab(next)
@@ -1153,6 +1274,29 @@ export default function PortalDashboard({
     <MotionConfig reducedMotion="user">
       <div className="relative min-h-screen bg-[#fbf5e6] font-sans text-[#2a1a3d]">
         <div aria-hidden className="absolute inset-0 opacity-[0.07]" style={{ backgroundImage: brownLattice }} />
+
+        {/* An admin looking at this team leader's account: always in view, above every dialog, with the way back. */}
+        {!isAdmin && openedByAdmin ? (
+          <div role="status" className="sticky top-0 z-[120] border-b-2 border-[#7a1410] bg-[#b3261e] text-white shadow-lg">
+            <div className="mx-auto flex max-w-[1680px] flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-2.5 sm:px-6">
+              <p className="flex min-w-0 items-start gap-2 text-sm leading-snug">
+                <ShieldAlert size={18} className="mt-0.5 shrink-0" />
+                <span>
+                  <strong>Admin view.</strong> You opened the account of <strong>{userLabel}</strong>. Anything you change here is
+                  done as this team leader.
+                </span>
+              </p>
+              <button
+                type="button"
+                onClick={backToAdmin}
+                disabled={busyKey === "back-to-admin"}
+                className="inline-flex h-10 shrink-0 items-center gap-2 rounded-xl bg-white px-4 text-sm font-bold text-[#9a1c15] transition-colors hover:bg-[#fdf3d7] disabled:opacity-60"
+              >
+                {busyKey === "back-to-admin" ? <Loader2 size={16} className="animate-spin" /> : <Undo2 size={16} />} Back to admin
+              </button>
+            </div>
+          </div>
+        ) : null}
 
         {/* ---------------------------------------------------------------- */}
         {/* Header band                                                        */}
@@ -1655,6 +1799,7 @@ export default function PortalDashboard({
                 busy={busyKey === "timer"}
                 onSave={savePaymentTimer}
               />
+              <OpenAccountPanel leaders={leaders} busyId={busyKey?.startsWith("open-") ? Number(busyKey.slice(5)) : null} onOpen={openLeaderAccount} />
               <PastAttendeesPanel call={call} />
               <PaymentDetailsPanel
                 audience="leaders"
@@ -1689,6 +1834,10 @@ export default function PortalDashboard({
                   </button>
                 </div>
               </div>
+
+              {source.length ? (
+                <FilterBar filters={filtering.filters} values={filtering.values} activeCount={filtering.activeCount} onChange={filtering.set} onClear={filtering.clear} />
+              ) : null}
 
               {selectable && toSend.length > 0 ? (
                 <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#d4a437]/60 bg-[#2a1458] px-4 py-3 text-[#fbe7a1]">
@@ -1726,14 +1875,14 @@ export default function PortalDashboard({
                   <div className="rounded-2xl border border-[#d4a437]/50 bg-white px-5 py-12 text-center">
                     <Lotus className="mx-auto h-12 w-20 text-[#d4a437]" />
                     <p className="mt-4 text-base font-semibold text-[#2a1458]">
-                      {source.length === 0 ? emptyText[tab as keyof typeof emptyText][0] : "Nothing matches your search"}
+                      {source.length === 0 ? emptyText[tab as keyof typeof emptyText][0] : filtering.activeCount ? "Nothing matches your search and filters" : "Nothing matches your search"}
                     </p>
                     <p className="mt-1 text-sm text-[#7a6a4a]">
-                      {source.length === 0 ? emptyText[tab as keyof typeof emptyText][1] : "Try a different name, email or team."}
+                      {source.length === 0 ? emptyText[tab as keyof typeof emptyText][1] : filtering.activeCount ? "Try a different search, or clear the filters above." : "Try a different name, email or team."}
                     </p>
                   </div>
                 ) : (
-                  visible.map((row, index) => {
+                  paged.pageRows.map((row, index) => {
                     const busy = busyKey === `${rowKind}-${row.id}`
                     const [first, ...rest] = shownColumns
                     const remitted = isRemittanceTab ? (agentsByRemittance.get(row.id) ?? []) : []
@@ -1758,7 +1907,7 @@ export default function PortalDashboard({
                             />
                           ) : (
                             <span className="mt-0.5 grid h-6 min-w-6 shrink-0 place-items-center rounded-full bg-[#f1e6c8] px-1.5 text-xs font-semibold tabular-nums text-[#6b4a12]">
-                              {index + 1}
+                              {paged.start + index + 1}
                             </span>
                           )}
                           <div className="min-w-0 flex-1 break-words text-base">{cell(first)}</div>
@@ -1826,15 +1975,15 @@ export default function PortalDashboard({
                           <td colSpan={shownColumns.length + 2} className="px-3 py-16 text-center">
                             <Lotus className="mx-auto h-12 w-20 text-[#d4a437]" />
                             <p className="mt-4 text-base font-semibold text-[#2a1458]">
-                              {source.length === 0 ? emptyText[tab as keyof typeof emptyText][0] : "Nothing matches your search"}
+                              {source.length === 0 ? emptyText[tab as keyof typeof emptyText][0] : filtering.activeCount ? "Nothing matches your search and filters" : "Nothing matches your search"}
                             </p>
                             <p className="mt-1 text-sm text-[#7a6a4a]">
-                              {source.length === 0 ? emptyText[tab as keyof typeof emptyText][1] : "Try a different name, email or team."}
+                              {source.length === 0 ? emptyText[tab as keyof typeof emptyText][1] : filtering.activeCount ? "Try a different search, or clear the filters above." : "Try a different name, email or team."}
                             </p>
                           </td>
                         </tr>
                       ) : (
-                        visible.map((row, index) => {
+                        paged.pageRows.map((row, index) => {
                           const busy = busyKey === `${isLeaderTab ? "leader" : isDeclinedTab ? "decline" : isRemittanceTab ? "remittance" : "registration"}-${row.id}`
                           const status = row.payment_status as PaymentStatus | undefined
                           const remitted = isRemittanceTab ? (agentsByRemittance.get(row.id) ?? []) : []
@@ -1860,7 +2009,7 @@ export default function PortalDashboard({
                                     />
                                   ) : null
                                 ) : (
-                                  index + 1
+                                  paged.start + index + 1
                                 )}
                               </td>
                               {shownColumns.map((column) => {
@@ -1893,9 +2042,15 @@ export default function PortalDashboard({
                 </div>
               </div>
 
-              <p className="mt-3 text-xs text-[#7a6a4a]">
-                Showing {visible.length.toLocaleString()} of {source.length.toLocaleString()}. Dates are in Philippine time.
-              </p>
+              <Pager
+                page={paged.page}
+                pages={paged.pages}
+                start={paged.start}
+                total={paged.total}
+                onPage={paged.setPage}
+                noun={isLeaderTab || isDeclinedTab ? "team leaders" : isRemittanceTab ? "remittances" : "registrations"}
+                note={`${visible.length < source.length ? `${filtering.activeCount ? "Your search and filters match" : "Your search matches"} ${visible.length.toLocaleString()} of ${source.length.toLocaleString()}. ` : ""}Dates are in Philippine time.`}
+              />
 
               {isAdmin && isDeclinedTab ? (
                 <AdminManagedAgents
@@ -1924,6 +2079,8 @@ export default function PortalDashboard({
           fee={fee}
           call={call}
           onOpen={setDetail}
+          onOpenAccount={isAdmin ? openLeaderAccount : undefined}
+          openingAccount={busyKey?.startsWith("open-") ?? false}
           onLeaderChange={(leaderId, guestCode) => setLeaders((all) => all.map((l) => (l.id === leaderId ? { ...l, guest_code: guestCode } : l)))}
           onRegistrationEmailed={(registrationId, sentAt) => setRows((all) => all.map((r) => (r.id === registrationId ? { ...r, confirmation_emailed_at: sentAt } : r)))}
           onRegistrationChange={(registrationId, guestCode) => setRows((all) => all.map((r) => (r.id === registrationId ? { ...r, guest_code: guestCode } : r)))}
@@ -2743,6 +2900,56 @@ function FeePanel({ fee, busy, onSave }: { fee: number | null; busy: boolean; on
 }
 
 /** Admin only: the 3-day payment timer, on or off for everyone. */
+/** Admin, in Settings: open one team leader's account, to see their dashboard as they see it. */
+function OpenAccountPanel({ leaders, busyId, onOpen }: { leaders: TeamLeader[]; busyId: number | null; onOpen: (leaderId: number) => void }) {
+  const [chosen, setChosen] = useState("")
+  const sorted = useMemo(() => [...leaders].sort((a, b) => a.team.localeCompare(b.team) || a.name.localeCompare(b.name)), [leaders])
+  const leader = sorted.find((l) => String(l.id) === chosen) ?? null
+  return (
+    <section className="mt-4 rounded-2xl border border-[#d4a437]/50 bg-white p-6 shadow-[0_24px_60px_-34px_rgba(58,13,42,0.5)] sm:p-8">
+      <p className="text-xs font-semibold uppercase tracking-[0.3em] text-[#b8862b]">Team leaders</p>
+      <h2 className="mt-2 text-2xl font-black text-[#2a1458]">Open a team leader&apos;s account</h2>
+      <p className="mt-3 max-w-xl leading-relaxed text-[#5c4a2a]">
+        See a team leader&apos;s dashboard exactly as they see it, without their password. You can do what they can there (confirm
+        payments, send a remittance, change their payment details), so anything you change is done as that team leader. A red bar
+        at the top takes you back to this admin dashboard.
+      </p>
+      {sorted.length === 0 ? (
+        <p className="mt-5 text-sm text-[#7a6a4a]">No team leader has registered yet.</p>
+      ) : (
+        <div className="mt-5 flex max-w-xl flex-wrap items-end gap-2">
+          <div className="min-w-0 flex-1 basis-64">
+            <label htmlFor="open-account-leader" className="mb-1.5 block text-sm font-semibold text-[#2a1458]">
+              Team leader
+            </label>
+            <select
+              id="open-account-leader"
+              value={chosen}
+              onChange={(e) => setChosen(e.target.value)}
+              className="h-11 w-full rounded-xl border border-[#e3d3a8] bg-white px-3 text-sm text-[#2a1a3d] outline-none focus:border-[#c9972f]"
+            >
+              <option value="">Choose a team leader</option>
+              {sorted.map((l) => (
+                <option key={l.id} value={l.id}>
+                  {l.team} · {l.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <button
+            type="button"
+            onClick={() => (leader ? onOpen(leader.id) : null)}
+            disabled={!leader || busyId !== null}
+            className="inline-flex h-11 items-center gap-2 rounded-xl border border-[#8a6417] bg-gradient-to-r from-[#b8862b] via-[#f3d27a] to-[#b8862b] px-5 text-sm font-bold text-[#2a1408] transition-all hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {busyId !== null ? <Loader2 size={16} className="animate-spin" /> : <LogIn size={16} />} Open account
+          </button>
+        </div>
+      )}
+    </section>
+  )
+}
+
 function PaymentTimerPanel({ timer, waiting, busy, onSave }: { timer: PaymentTimer; waiting: number; busy: boolean; onSave: (on: boolean) => void }) {
   const [confirming, setConfirming] = useState(false)
   useEffect(() => setConfirming(false), [timer.on])

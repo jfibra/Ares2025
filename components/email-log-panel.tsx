@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react"
 import { Eye, EyeOff, Mail, MousePointerClick, RefreshCw, Search, TriangleAlert } from "lucide-react"
+import { Pager, usePaged } from "@/components/pager"
 
 // Admin: every email the site sent, and whether the person has seen it.
 
@@ -96,6 +97,8 @@ export default function EmailLogPanel({ call }: { call: Call }) {
       (filter === "all" || (filter === "failed" ? Boolean(row.error) : !row.error && (filter === "seen") === isSeen(row))) &&
       (!q || row.email.includes(q)),
   )
+  // Ten emails at a time. A new filter or search starts again from page 1.
+  const paged = usePaged(shown, `${kind}|${filter}|${q}`)
   const delivered = log ? log.total - log.failed : 0
   const tiles: [string, number, string][] = log
     ? [
@@ -216,7 +219,7 @@ export default function EmailLogPanel({ call }: { call: Call }) {
                 <span>Sent</span>
                 <span>Status</span>
               </li>
-              {shown.map((row) => (
+              {paged.pageRows.map((row) => (
                 <li key={row.id} className="grid gap-1.5 bg-white px-4 py-3 text-sm odd:bg-[#fffdf6] md:grid-cols-[minmax(0,2fr)_minmax(0,1.3fr)_7.5rem_minmax(0,1.6fr)] md:items-center md:gap-4">
                   <span className="break-all font-semibold text-[#2a1458]">{row.email}</span>
                   <span className="text-[#5c4a2a]" title={row.subject}>
@@ -247,6 +250,7 @@ export default function EmailLogPanel({ call }: { call: Call }) {
               ))}
             </ul>
           )}
+          <Pager page={paged.page} pages={paged.pages} start={paged.start} total={paged.total} onPage={paged.setPage} noun="emails" />
         </>
       ) : !error ? (
         <p className="mt-6 text-sm text-[#7a6a4a]">Loading…</p>

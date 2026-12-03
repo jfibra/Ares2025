@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { Check, Copy, Facebook, ImageIcon, Link2, Loader2, Mail, Phone, Receipt, RefreshCw, Sparkles, TriangleAlert } from "lucide-react"
+import { Check, Copy, Facebook, ImageIcon, Link2, Loader2, LogIn, Mail, Phone, Receipt, RefreshCw, Sparkles, TriangleAlert } from "lucide-react"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { GoldRule } from "@/components/thai-ornaments"
 import { poloSizesLabel, splitCouple, type Registration, type TeamLeader } from "@/lib/registrations"
@@ -82,6 +82,8 @@ export default function PersonDetail({
   fee,
   call,
   onOpen,
+  onOpenAccount,
+  openingAccount = false,
   onLeaderChange,
   onRegistrationChange,
   onRegistrationEmailed,
@@ -97,6 +99,9 @@ export default function PersonDetail({
   call: Call
   /** Opens another person from inside this page (an agent or guest of a team leader). */
   onOpen: (next: PersonTarget) => void
+  /** Admin only: open this team leader's account in this browser, to see their dashboard as they do. */
+  onOpenAccount?: (leaderId: number) => void
+  openingAccount?: boolean
   /** Called with the team leader's new guest code after the admin makes or replaces the link. */
   onLeaderChange: (leaderId: number, guestCode: string) => void
   /** The same, for a registered agent's own guest link. */
@@ -467,6 +472,26 @@ export default function PersonDetail({
             </Field>
           </dl>
         </section>
+
+        {isAdmin && onOpenAccount ? (
+          <section className="rounded-2xl border border-[#e3d3a8] bg-white p-5">
+            <h3 className="flex items-center gap-2 text-base font-black text-[#2a1458]">
+              <LogIn size={18} className="text-[#b8862b]" /> Open this account
+            </h3>
+            <p className="mt-2 text-sm leading-relaxed text-[#5c4a2a]">
+              See {leader.name}&apos;s dashboard exactly as they see it, without their password. Anything you change there is done
+              as this team leader. A red bar at the top takes you back to the admin dashboard.
+            </p>
+            <button
+              type="button"
+              onClick={() => onOpenAccount(leader.id)}
+              disabled={openingAccount}
+              className="mt-4 inline-flex h-11 items-center gap-2 rounded-xl border border-[#8a6417] bg-gradient-to-r from-[#b8862b] via-[#f3d27a] to-[#b8862b] px-5 text-sm font-bold text-[#2a1408] hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {openingAccount ? <Loader2 size={16} className="animate-spin" /> : <LogIn size={16} />} Open {leader.name}&apos;s account
+            </button>
+          </section>
+        ) : null}
 
         {isAdmin ? guestSection(leader.name, leader.guest_code, guests, true) : null}
 

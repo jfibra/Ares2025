@@ -19,6 +19,7 @@ export function dailyReportEmail({ stats, scope, name, team }: { stats: DailySta
   const tiles = reportTiles(stats, scope)
   const whose = scope === "team" ? (team ? `${team}` : "your team") : "all teams"
   const dashboardUrl = `${SITE_URL}/${scope === "team" ? "tl" : "admin"}`
+  const dashboardLabel = scope === "team" ? "Open my team leader dashboard" : "Open the admin dashboard"
   const subject = `ARES 2027 daily report: ${stats.today.toLocaleString("en-PH")} registered today, ${stats.total.toLocaleString("en-PH")} in all`
   const followUp = stats.almost.slice(0, 10)
 
@@ -35,7 +36,7 @@ export function dailyReportEmail({ stats, scope, name, team }: { stats: DailySta
     `The last ${REPORT_DAYS} days (registered / paid / not paid):`,
     ...stats.days.map((day) => `${day.label}${day.isToday ? " (today)" : ""}: ${day.registered} / ${day.paid} / ${day.registered - day.paid}`),
     "",
-    `Open your dashboard: ${dashboardUrl}`,
+    `${dashboardLabel}: ${dashboardUrl}`,
   ].join("\n")
 
   const tileRows = tiles
@@ -98,13 +99,19 @@ export function dailyReportEmail({ stats, scope, name, team }: { stats: DailySta
       ),
       `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:6px 0 12px;">${tileRows}</table>`,
       followUpBox,
+      // The one button, right under the numbers, where the reader decides to act.
+      emailButton(dashboardLabel, dashboardUrl),
+      emailParagraph(
+        scope === "team"
+          ? "On your dashboard you can check each receipt, confirm payments and follow up with agents who have not paid."
+          : "On the dashboard you can see every team, confirm payments and check remittances.",
+      ),
       emailHeading(`The last ${REPORT_DAYS} days`),
       `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 8px;border-collapse:collapse;">
   <tr><td style="${head}">Day</td><td align="right" style="${head}">Registered</td><td align="right" style="${head}">Paid</td><td align="right" style="${head}">Not paid</td></tr>
   ${dayRows}
 </table>`,
       `<p style="margin:0 0 6px;font-family:${EMAIL_FONT};font-size:13px;line-height:1.5;color:#7a6a4a;">Paid and Not paid show where the people who registered that day stand now. Days are counted by Philippine time.</p>`,
-      emailButton("Open your dashboard", dashboardUrl),
     ].join(""),
   })
   return { subject, text, html }
