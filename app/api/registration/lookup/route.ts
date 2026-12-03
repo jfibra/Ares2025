@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server"
-import { EMAIL_PATTERN, maskContactNumber, resolveAgent } from "@/lib/agent-registration"
+import { EMAIL_PATTERN, manualTeamOptions, maskContactNumber, resolveAgent } from "@/lib/agent-registration"
 import { getFeeChangedAt, getRegistrationFee, getSlotsLeft } from "@/lib/payments"
 import { getTlPaymentDetails, getLeaderContact } from "@/lib/tl-payment"
 import { getAdminPaymentFor } from "@/lib/admin-team"
@@ -51,9 +51,19 @@ export async function POST(request: Request) {
         receipt_sent_at: waiting ? receiptAt : null,
       })
     }
-    if (result.status !== "found") return NextResponse.json({ success: true, ...result })
+    if (result.status !== "found" && result.status !== "needs_details") return NextResponse.json({ success: true, ...result })
     const slotsLeft = await getSlotsLeft()
     if (slotsLeft <= 0) return NextResponse.json({ success: true, status: "full" })
+    if (result.status === "needs_details") {
+      // On the ARES 2025 list but not in the LR records: they type their own details and pick a team.
+      return NextResponse.json({
+        success: true,
+        status: "needs_details",
+        slots_left: slotsLeft,
+        fee: await getRegistrationFee().catch(() => null),
+        teams: await manualTeamOptions(),
+      })
+    }
     return NextResponse.json({
       success: true,
       status: "found",

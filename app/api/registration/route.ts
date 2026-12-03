@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto"
 import { NextResponse } from "next/server"
-import { EMAIL_PATTERN, resolveAgent } from "@/lib/agent-registration"
+import { EMAIL_PATTERN, parseManualDetails, resolveAgent, type ManualDetails } from "@/lib/agent-registration"
 import { getRegistrationFee, getSlotsLeft } from "@/lib/payments"
 import { MAX_PHOTO_BYTES, PHOTO_BUCKET, PHOTO_TYPES } from "@/lib/photo"
 import { resolveAttendance, resolvePartnerBirthDate, resolvePartnerPoloSize, validateAgentDetails } from "@/lib/registrations"
@@ -45,8 +45,16 @@ export async function POST(request: Request) {
     return NextResponse.json({ success: false, status: "invalid_details", field: checked.field, message: checked.message }, { status: 400 })
   }
 
+  // Sent only by someone the LR records do not have: their own name, number and team.
+  let manual: ManualDetails | null = null
+  if (field("manual_name") !== undefined || field("manual_team") !== undefined) {
+    const typed = parseManualDetails({ name: field("manual_name"), contact_number: field("manual_contact_number"), team: field("manual_team") })
+    if (!typed.ok) return invalid(typed.field, typed.message)
+    manual = typed.details
+  }
+
   try {
-    const result = await resolveAgent(email)
+    const result = await resolveAgent(email, manual)
     if (result.status !== "found") {
       // Something changed since the lookup (or the request skipped it). Send the reason back.
       const {
@@ -60,7 +68,8 @@ export async function POST(request: Request) {
 
     const { agent, teamLeader } = result
     // A couple's record must say who is joining; the name comes from our records, not the browser.
-    const attendance = resolveAttendance(agent.name, body.attending)
+    // Someone who typed their own name registers as one person, whatever the name looks like.
+    const attendance = result.manual ? ({ ok: true, attendee_count: 1, attendees: null } as const) : resolveAttendance(agent.name, body.attending)
     if (!attendance.ok) return invalid("attending", attendance.message)
     const partnerSize = resolvePartnerPoloSize(attendance.attendee_count, body.polo_shirt_size_2)
     if (!partnerSize.ok) return invalid("polo_shirt_size_2", partnerSize.message)

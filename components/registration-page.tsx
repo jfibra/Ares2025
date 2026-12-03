@@ -99,6 +99,10 @@ const steps = [
 type Agent = { name: string; email: string; contact_number: string; team: string; team_leader: string }
 type Stage = "email" | "confirm" | "done"
 const emptyDetails = { birth_date: "", birth_date_2: "", whatsapp_number: "", polo_shirt_size: "", polo_shirt_size_2: "" }
+/** What someone types about themselves when the LR records do not have their email. */
+const emptyManual = { name: "", contact_number: "", team: "", team_other: "" }
+type TeamOption = { value: string; label: string }
+const OTHER_TEAM = "other"
 type Notice = { tone: "info" | "warning"; title: string; text: string }
 
 /** How to reach the team leader about the payment: their Facebook and contact number. Nothing when neither is known. */
@@ -374,6 +378,12 @@ function noticeFor(result: Record<string, unknown> | null): Notice {
         title: "We couldn't find that email",
         text: "It is not in our agent records. Check the spelling, and make sure it is your LR email, not a personal one.",
       }
+    case "no_team":
+      return {
+        tone: "warning",
+        title: "Your agent record has no team",
+        text: "We found your LR email, but your agent record does not show a team, so we cannot tell who confirms your registration. Please ask the ARES admin to check your record, then try again.",
+      }
     case "general_only":
       return {
         tone: "info",
@@ -434,6 +444,12 @@ const RegistrationPage = ({ slots = null }: { slots?: { limit: number; left: num
     return () => clearTimeout(timer)
   }, [])
   const [form, setForm] = useState(emptyDetails)
+  // On the ARES 2025 list but not in the LR records: they type their own name, number and team.
+  // The teams to choose from; null means the details came from the LR records as usual.
+  const [manualTeams, setManualTeams] = useState<TeamOption[] | null>(null)
+  const [manual, setManual] = useState(emptyManual)
+  const updateManual = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
+    setManual((current) => ({ ...current, [e.target.name]: e.target.value }))
   // For a couple's record: who is joining. Both means two people and double the fee.
   const [attending, setAttending] = useState<Attending | "">("")
   // Formal photos for the posters: the first is the agent (or the first person on a couple's record), the second their partner.
@@ -479,8 +495,19 @@ const RegistrationPage = ({ slots = null }: { slots?: { limit: number; left: num
       const result = await post("/api/registration/lookup")
       if (result?.success && result.status === "found") {
         setAgent(result.agent as Agent)
+        setManualTeams(null)
         setPastAttendee(result.past_attendee === true)
         setAdminManaged(result.admin_managed === true)
+        setAttending("")
+        setFee(typeof result.fee === "number" ? result.fee : null)
+        setStage("confirm")
+      } else if (result?.success && result.status === "needs_details") {
+        // Welcome, but the LR records cannot tell us who they are: they fill it in themselves.
+        setAgent({ name: "", email: email.trim().toLowerCase(), contact_number: "", team: "", team_leader: "" })
+        setManualTeams(Array.isArray(result.teams) ? (result.teams as TeamOption[]) : [])
+        setManual(emptyManual)
+        setPastAttendee(true)
+        setAdminManaged(false)
         setAttending("")
         setFee(typeof result.fee === "number" ? result.fee : null)
         setStage("confirm")
@@ -525,6 +552,23 @@ const RegistrationPage = ({ slots = null }: { slots?: { limit: number; left: num
   const register = async (e: React.FormEvent) => {
     e.preventDefault()
     if (busy) return
+    const manualTeam = manual.team === OTHER_TEAM ? `other:${manual.team_other.trim()}` : manual.team
+    if (manualTeams) {
+      const missing =
+        manual.name.trim().length < 3
+          ? "Please enter your full name."
+          : manual.contact_number.replace(/\D/g, "").length < 7
+            ? "Please enter your contact number."
+            : !manual.team
+              ? "Please choose your team."
+              : manual.team === OTHER_TEAM && manual.team_other.trim().length < 2
+                ? "Please type the name of your team."
+                : null
+      if (missing) {
+        setNotice({ tone: "warning", title: "Please check your details", text: missing })
+        return
+      }
+    }
     const checked = validateAgentDetails(form)
     if (!checked.ok) {
       setNotice({ tone: "warning", title: "Please check your details", text: checked.message })
@@ -560,6 +604,11 @@ const RegistrationPage = ({ slots = null }: { slots?: { limit: number; left: num
     body.set("email", email.trim())
     Object.entries(checked.details).forEach(([key, value]) => body.set(key, value))
     if (attending) body.set("attending", attending)
+    if (manualTeams) {
+      body.set("manual_name", manual.name.trim())
+      body.set("manual_contact_number", manual.contact_number.trim())
+      body.set("manual_team", manualTeam)
+    }
     if (partnerSize.polo_shirt_size_2) body.set("polo_shirt_size_2", partnerSize.polo_shirt_size_2)
     if (partnerBirth.birth_date_2) body.set("birth_date_2", partnerBirth.birth_date_2)
     photoSlots.forEach((slot) => body.append("photo", photos[slot.index] as File))
@@ -569,6 +618,8 @@ const RegistrationPage = ({ slots = null }: { slots?: { limit: number; left: num
       const response = await fetch("/api/registration", { method: "POST", headers: { Accept: "application/json" }, body })
       const result = (await response.json().catch(() => null)) as Record<string, unknown> | null
       if (result?.success) {
+        // The thank-you greets them by the name they typed.
+        if (manualTeams && agent) setAgent({ ...agent, name: manual.name.trim() })
         setAdminManaged(result.admin_managed === true)
         setTeamLeader(typeof result.team_leader === "string" ? result.team_leader : agent?.team_leader ?? "")
         setFee(typeof result.fee === "number" ? result.fee : null)
@@ -595,6 +646,8 @@ const RegistrationPage = ({ slots = null }: { slots?: { limit: number; left: num
   }
 
   const notMe = () => {
+    setManualTeams(null)
+    setManual(emptyManual)
     setAgent(null)
     setPastAttendee(false)
     setAdminManaged(false)
@@ -609,6 +662,8 @@ const RegistrationPage = ({ slots = null }: { slots?: { limit: number; left: num
   }
 
   const startOver = () => {
+    setManualTeams(null)
+    setManual(emptyManual)
     setAgent(null)
     setPastAttendee(false)
     setAdminManaged(false)
@@ -956,8 +1011,12 @@ const RegistrationPage = ({ slots = null }: { slots?: { limit: number; left: num
                       <motion.div key="confirm" {...panelMotion}>
                         <div className="mb-6 pr-10">
                           <p className="text-xs font-semibold uppercase tracking-[0.3em] text-[#b8862b]">Step 2 of 3</p>
-                          <h2 className="mt-2 text-3xl font-black text-[#2a1458]">Is this you?</h2>
-                          <p className="mt-2 text-sm text-[#7a6a4a]">These details come from your agent record.</p>
+                          <h2 className="mt-2 text-3xl font-black text-[#2a1458]">{manualTeams ? "Your details" : "Is this you?"}</h2>
+                          <p className="mt-2 text-sm text-[#7a6a4a]">
+                            {manualTeams
+                              ? "This email is on our ARES 2025 list, but it is not in the LR agent records. Please fill in your details below."
+                              : "These details come from your agent record."}
+                          </p>
                         </div>
 
                         {adminManaged ? (
@@ -983,6 +1042,7 @@ const RegistrationPage = ({ slots = null }: { slots?: { limit: number; left: num
                           </div>
                         ) : null}
 
+                        {manualTeams ? null : (
                         <motion.dl
                           variants={staggerContainer}
                           initial="hidden"
@@ -1005,8 +1065,103 @@ const RegistrationPage = ({ slots = null }: { slots?: { limit: number; left: num
                             </motion.div>
                           ))}
                         </motion.dl>
+                        )}
 
                         <form onSubmit={register}>
+                        {manualTeams ? (
+                          <div className="space-y-5 rounded-2xl border border-[#e3d3a8] bg-[#fdf8ea] p-4">
+                            <div>
+                              <p className={labelClass}>Email</p>
+                              <p className="break-words font-semibold text-[#2a1458]">{agent.email}</p>
+                            </div>
+                            <div>
+                              <label htmlFor="reg-manual-name" className={labelClass}>
+                                Full name <span className="text-[#b3261e]">*</span>
+                              </label>
+                              <div className="relative">
+                                <User size={18} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[#b8862b]" />
+                                <Input
+                                  id="reg-manual-name"
+                                  name="name"
+                                  autoComplete="name"
+                                  placeholder="Your first and last name"
+                                  value={manual.name}
+                                  onChange={updateManual}
+                                  required
+                                  maxLength={120}
+                                  className={`${inputClass} pl-11`}
+                                />
+                              </div>
+                            </div>
+                            <div>
+                              <label htmlFor="reg-manual-contact" className={labelClass}>
+                                Contact number <span className="text-[#b3261e]">*</span>
+                              </label>
+                              <div className="relative">
+                                <Phone size={18} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[#b8862b]" />
+                                <Input
+                                  id="reg-manual-contact"
+                                  type="tel"
+                                  inputMode="tel"
+                                  name="contact_number"
+                                  autoComplete="tel"
+                                  placeholder="0917 123 4567"
+                                  value={manual.contact_number}
+                                  onChange={updateManual}
+                                  required
+                                  maxLength={25}
+                                  className={`${inputClass} pl-11`}
+                                />
+                              </div>
+                            </div>
+                            <div>
+                              <label htmlFor="reg-manual-team" className={labelClass}>
+                                Your team <span className="text-[#b3261e]">*</span>
+                              </label>
+                              <div className="relative">
+                                <Users size={18} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[#b8862b]" />
+                                <select
+                                  id="reg-manual-team"
+                                  name="team"
+                                  value={manual.team}
+                                  onChange={updateManual}
+                                  required
+                                  className={`${inputClass} w-full border pl-11 outline-none ${manual.team ? "" : "text-[#a89a7c]"}`}
+                                >
+                                  <option value="" disabled>
+                                    Choose your team
+                                  </option>
+                                  {manualTeams.map((option) => (
+                                    <option key={option.value} value={option.value} className="text-[#2a1a3d]">
+                                      {option.label}
+                                    </option>
+                                  ))}
+                                  <option value={OTHER_TEAM} className="text-[#2a1a3d]">
+                                    My team is not in this list
+                                  </option>
+                                </select>
+                              </div>
+                              {manual.team === OTHER_TEAM ? (
+                                <div className="mt-3">
+                                  <label htmlFor="reg-manual-team-other" className={labelClass}>
+                                    Name of your team <span className="text-[#b3261e]">*</span>
+                                  </label>
+                                  <Input
+                                    id="reg-manual-team-other"
+                                    name="team_other"
+                                    placeholder="Your team name"
+                                    value={manual.team_other}
+                                    onChange={updateManual}
+                                    required
+                                    maxLength={120}
+                                    className={inputClass}
+                                  />
+                                  <p className="mt-2 text-sm text-[#7a6a4a]">The ARES admin will receive your payment and confirm your registration.</p>
+                                </div>
+                              ) : null}
+                            </div>
+                          </div>
+                        ) : null}
                         {couple ? (
                           <div className="mt-6">
                             <label htmlFor="reg-attending" className={labelClass}>
@@ -1224,7 +1379,7 @@ const RegistrationPage = ({ slots = null }: { slots?: { limit: number; left: num
                               ) : (
                                 <span className="flex items-center justify-center gap-2">
                                   <Ticket size={20} className="transition-transform duration-300 group-hover:-rotate-12 group-hover:scale-125" />{" "}
-                                  Yes, register me
+                                  {manualTeams ? "Register me" : "Yes, register me"}
                                 </span>
                               )}
                             </Button>
@@ -1235,7 +1390,7 @@ const RegistrationPage = ({ slots = null }: { slots?: { limit: number; left: num
                             disabled={busy}
                             className="h-12 w-full rounded-xl border border-[#e3d3a8] bg-white text-base font-semibold text-[#6b4a12] hover:bg-[#fdf3d7]"
                           >
-                            <ArrowLeft size={18} /> No, this isn&apos;t me
+                            <ArrowLeft size={18} /> {manualTeams ? "Use a different email" : <>No, this isn&apos;t me</>}
                           </Button>
                         </div>
                         </form>
