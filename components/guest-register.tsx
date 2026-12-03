@@ -33,10 +33,22 @@ type LrAgent = { name: string; team: string }
 
 /**
  * Special registration for a guest, opened from the admin's private link. The email is checked
- * first, to note whether the guest is an LR agent; either way they may register, and they pay
- * the ARES admin. `invite` is null when the link's code is missing or no longer valid.
+ * first, to note whether the guest is an LR agent; either way they may register. They pay the
+ * ARES admin, or the team leader whose own guest link they came through. `invite` is null when the link's code is missing or no longer valid.
  */
-export default function GuestRegister({ invite, invitedBy = null }: { invite: string | null; invitedBy?: string | null }) {
+export default function GuestRegister({
+  invite,
+  invitedBy = null,
+  payTo = null,
+  used = false,
+}: {
+  invite: string | null
+  invitedBy?: string | null
+  /** The team leader who takes this guest's payment (their own guest link); null when it is the admin. */
+  payTo?: string | null
+  /** A team leader's link is for one guest, and that guest has registered: only they get further. */
+  used?: boolean
+}) {
   const [stage, setStage] = useState<Stage>("email")
   const [email, setEmail] = useState("")
   const [agent, setAgent] = useState<LrAgent | null>(null)
@@ -152,8 +164,8 @@ export default function GuestRegister({ invite, invitedBy = null }: { invite: st
       setFee(typeof result.fee === "number" ? result.fee : null)
       setPeople(result.attendee_count === 2 ? 2 : 1)
       setPayment(result.payment ?? null)
-      setTeamLeader(null)
-      setLeaderContact(null)
+      setTeamLeader(typeof result.team_leader === "string" ? result.team_leader : null)
+      setLeaderContact(result.leader_contact ?? null)
       setReceiptSentAt(null)
       setStage("done")
       document.getElementById("guest-register-top")?.scrollIntoView({ behavior: "smooth", block: "start" })
@@ -222,14 +234,14 @@ export default function GuestRegister({ invite, invitedBy = null }: { invite: st
             <motion.div variants={staggerItem} className="hidden lg:block">
               <GoldRule className="my-6 max-w-[14rem]" />
               <p className="text-lg leading-relaxed text-white/80">
-                {invitedBy ? `${invitedBy} has invited you to ARES 2027 as a guest.` : "You have been invited to ARES 2027 as a guest."} Register here, pay the ARES admin, and your slot is confirmed
+                {invitedBy ? `${invitedBy} has invited you to ARES 2027 as a guest.` : "You have been invited to ARES 2027 as a guest."} Register here, pay {payTo ?? "the ARES admin"}, and your slot is confirmed
                 once your payment is received.
               </p>
             </motion.div>
           </motion.div>
 
           <p className="relative hidden items-center gap-2 text-sm text-white/60 lg:flex">
-            <ShieldCheck size={16} className="text-[#f3d27a]" /> By invitation from the ARES admin
+            <ShieldCheck size={16} className="text-[#f3d27a]" /> By invitation from {invitedBy ?? "the ARES admin"}
           </p>
         </section>
 
@@ -330,9 +342,13 @@ export default function GuestRegister({ invite, invitedBy = null }: { invite: st
                 <>
                   <div className="mb-7 text-center">
                     <p className="text-xs font-semibold uppercase tracking-[0.3em] text-[#b8862b]">ARES 2027</p>
-                    <h2 className="mt-2 text-3xl font-black text-[#2a1458]">Register as a guest</h2>
+                    <h2 className="mt-2 text-3xl font-black text-[#2a1458]">{used ? "This link has been used" : "Register as a guest"}</h2>
                     <p className="mt-2 text-sm text-[#7a6a4a]">
-                      {stage === "email" ? "Step 1 of 2: enter your email so we can check our records." : "Step 2 of 2: your details and a formal photo."}
+                      {used
+                        ? "This guest link is for one guest only, and that guest has registered. If that is you, enter your email to see your payment details."
+                        : stage === "email"
+                          ? "Step 1 of 2: enter your email so we can check our records."
+                          : "Step 2 of 2: your details and a formal photo."}
                     </p>
                   </div>
 

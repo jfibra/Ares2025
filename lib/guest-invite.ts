@@ -1,4 +1,6 @@
 import { randomBytes, timingSafeEqual } from "crypto"
+import { dashboardLeaderOf } from "@/lib/co-leaders"
+import { TEAM_LEADER_COLUMNS, type TeamLeader } from "@/lib/registrations"
 import { createSupabaseAdmin } from "@/lib/supabase-server"
 
 // Guests register through a private link the admin hands out: /guest/<code>. It works like the
@@ -53,23 +55,59 @@ export type GuestInvite = {
   leader: { id: number; name: string; team: string } | null
   /** `id` is the agent's registration. */
   agent: { id: number; name: string; team: string } | null
+  /** A team leader's own link: its code. Such a link is for one guest only. Null for any other link. */
+  linkCode: string | null
+  /** The email of the guest who registered through this team leader's link. Nobody else may use it now. */
+  usedBy: string | null
 }
+
+/** What someone else is told when they open a team leader's guest link that already brought its one guest. */
+export const usedGuestLinkMessage = (leaderName?: string | null) =>
+  `This guest link has already been used. Each link is for one guest only. Please ask ${leaderName ? `${leaderName} or the ARES admin` : "the ARES admin"} for a new link.`
 
 /**
  * Checks the code in a guest link. It is the admin's general code, one team leader's own code,
  * or one registered agent's own code; null when it is none of these.
+ *
+ * A team leader's link is for one guest. Once a guest has registered through it, `usedBy` is
+ * their email: they can still open the link (to see how to pay and send their receipt), also
+ * after the admin gave the team leader a new link, but nobody else can register through it.
  */
 export async function resolveGuestInvite(candidate: unknown): Promise<GuestInvite | null> {
   if (typeof candidate !== "string" || !candidate) return null
-  if (await isValidGuestInvite(candidate)) return { leader: null, agent: null }
+  if (await isValidGuestInvite(candidate)) return { leader: null, agent: null, linkCode: null, usedBy: null }
   const code = candidate.trim().toLowerCase()
   if (!/^[a-z0-9]{6,20}$/.test(code)) return null
-  const { data, error } = await createSupabaseAdmin().from("team_leaders").select("id,name,team").eq("guest_code", code).maybeSingle()
+  const supabase = createSupabaseAdmin()
+  const { data: used, error: usedError } = await supabase.from("registrations").select("email,guest_of_team_leader_id").eq("guest_link_code", code).maybeSingle()
+  if (usedError) throw usedError
+  const usedBy = used ? String(used.email).toLowerCase() : null
+
+  let leaderQuery = supabase.from("team_leaders").select("id,name,team")
+  // The link's code, or (for a link the admin has since replaced) the leader of the guest who used it.
+  leaderQuery = used?.guest_of_team_leader_id ? leaderQuery.or(`guest_code.eq.${code},id.eq.${used.guest_of_team_leader_id}`) : leaderQuery.eq("guest_code", code)
+  const { data: found, error } = await leaderQuery
   if (error) throw error
-  if (data) return { leader: { id: data.id, name: data.name, team: data.team }, agent: null }
-  const { data: agent, error: agentError } = await createSupabaseAdmin().from("registrations").select("id,name,team").eq("guest_code", code).maybeSingle()
+  const data = (found ?? []).find((leader) => leader.id === used?.guest_of_team_leader_id) ?? found?.[0]
+  if (data) return { leader: { id: data.id, name: data.name, team: data.team }, agent: null, linkCode: code, usedBy }
+  // Used, but that team leader is gone: the guest can still see their own registration.
+  if (used) return { leader: null, agent: null, linkCode: code, usedBy }
+
+  const { data: agent, error: agentError } = await supabase.from("registrations").select("id,name,team").eq("guest_code", code).maybeSingle()
   if (agentError) throw agentError
-  return agent ? { leader: null, agent: { id: agent.id, name: agent.name, team: agent.team } } : null
+  return agent ? { leader: null, agent: { id: agent.id, name: agent.name, team: agent.team }, linkCode: null, usedBy: null } : null
+}
+
+/**
+ * Who handles a guest who comes through this link: takes the payment, confirms it, and sees the
+ * guest on their dashboard. A team leader's own link: that team leader (in a team with several
+ * leaders, the one whose dashboard they share). Any other link: null, which means the admin.
+ */
+export async function guestHandlerFor(invite: GuestInvite): Promise<TeamLeader | null> {
+  if (!invite.leader) return null
+  const { data, error } = await createSupabaseAdmin().from("team_leaders").select(TEAM_LEADER_COLUMNS).eq("id", invite.leader.id).maybeSingle()
+  if (error) throw error
+  return data ? dashboardLeaderOf(data as TeamLeader) : null
 }
 
 /** A registered agent's guest code, made the first time, or replaced when asked. Null when the registration does not exist. */

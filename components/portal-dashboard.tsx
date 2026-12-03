@@ -592,7 +592,14 @@ export default function PortalDashboard({
         <PersonCell
           name={r.name}
           email={r.email}
-          badge={isLeaderRow(r) ? <Badge label={isAdmin ? "Team leader" : "You"} className="border-amber-300 bg-amber-50 text-amber-900" /> : null}
+          badge={
+            isLeaderRow(r) ? (
+              <Badge label={isAdmin ? "Team leader" : "You"} className="border-amber-300 bg-amber-50 text-amber-900" />
+            ) : r.guest_type ? (
+              // A guest is not an agent of the team; a team leader's own guests sit with their agents.
+              <Badge label="Guest" className="border-violet-200 bg-violet-50 text-violet-800" />
+            ) : null
+          }
         />
       ),
     },

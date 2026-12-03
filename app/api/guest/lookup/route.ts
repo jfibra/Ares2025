@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server"
 import { EMAIL_PATTERN } from "@/lib/agent-registration"
-import { resolveGuestInvite } from "@/lib/guest-invite"
+import { resolveGuestInvite, usedGuestLinkMessage } from "@/lib/guest-invite"
 import { resolveGuest } from "@/lib/guest-registration"
 import { getFeeChangedAt, getRegistrationFee, getSlotsLeft } from "@/lib/payments"
 import { getLeaderContact, getTlPaymentDetails } from "@/lib/tl-payment"
@@ -17,9 +17,12 @@ export async function POST(request: Request) {
   if (!EMAIL_PATTERN.test(email) || email.length > 320) return fail("Please enter a valid email address.")
 
   try {
-    if (!(await resolveGuestInvite(body?.invite))) {
+    const invite = await resolveGuestInvite(body?.invite)
+    if (!invite) {
       return fail("This registration link is no longer valid. Please ask the ARES admin for a new one.", 403)
     }
+    // A team leader's link is for one guest. Once used, only that guest gets past this step.
+    if (invite.usedBy && invite.usedBy !== email.toLowerCase()) return fail(usedGuestLinkMessage(invite.leader?.name), 409)
     const result = await resolveGuest(email)
     if (result.status === "unavailable") return fail("We could not check your email right now. Please try again in a moment.", 503)
     if (result.status === "already_registered") {

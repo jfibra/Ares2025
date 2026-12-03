@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server"
 import { EMAIL_PATTERN } from "@/lib/agent-registration"
-import { resolveGuestInvite } from "@/lib/guest-invite"
+import { guestHandlerFor, resolveGuestInvite, usedGuestLinkMessage } from "@/lib/guest-invite"
 import { GUEST_TEAM, resolveGuest } from "@/lib/guest-registration"
 import { getRegistrationFee, getSlotsLeft } from "@/lib/payments"
 import { photosIn, photosProblem, removePhotos, storePhotos } from "@/lib/photo-store"
 import { resolveAttendance, resolvePartnerBirthDate, resolvePartnerPoloSize, validateAgentDetails } from "@/lib/registrations"
 import { createSupabaseAdmin } from "@/lib/supabase-server"
-import { getTlPaymentDetails } from "@/lib/tl-payment"
+import { getLeaderContact, getTlPaymentDetails } from "@/lib/tl-payment"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -15,8 +15,9 @@ const text = (value: unknown) => (typeof value === "string" ? value.trim() : "")
 const fail = (message: string, status = 400, field?: string) => NextResponse.json({ success: false, field, message }, { status })
 
 /**
- * Special registration for a guest, through the admin's private link. Whether the guest is an
- * LR agent is checked here again, never taken from the browser. A guest pays the admin.
+ * Special registration for a guest, through a private link. Whether the guest is an LR agent is
+ * checked here again, never taken from the browser. A guest who comes through a team leader's
+ * own link is handled by that team leader, like one of their agents; any other guest pays the admin.
  * Sent as a form, because it carries a formal photo of each person joining.
  */
 export async function POST(request: Request) {
@@ -41,6 +42,10 @@ export async function POST(request: Request) {
     const invite = await resolveGuestInvite(field("invite"))
     if (!invite) {
       return fail("This registration link is no longer valid. Please ask the ARES admin for a new one.", 403)
+    }
+    // A team leader's link is for one guest, and that guest has registered.
+    if (invite.usedBy) {
+      return fail(invite.usedBy === email ? "This email is already registered for ARES 2027." : usedGuestLinkMessage(invite.leader?.name), 409)
     }
     const guest = await resolveGuest(email)
     if (guest.status === "unavailable") return fail("We could not check your email right now. Please try again in a moment.", 503)
@@ -69,6 +74,9 @@ export async function POST(request: Request) {
       return fail("Only 1 slot is left, so only one of you can register. Please choose who is joining.", 400, "attending")
     }
 
+    // A team leader's own guest is theirs to handle: on their dashboard, paying them.
+    const handler = await guestHandlerFor(invite)
+
     const photoPaths = await storePhotos(photos)
     const { error } = await createSupabaseAdmin().from("registrations").insert({
       name,
@@ -80,24 +88,41 @@ export async function POST(request: Request) {
       attendee_count: attendance.attendee_count,
       attendees: attendance.attendees,
       photo_paths: photoPaths,
-      team: agent ? agent.team : GUEST_TEAM,
-      // A guest has no team leader: the admin takes the payment and confirms it.
-      team_leader_id: null,
-      team_leader_name: null,
+      team: handler ? handler.team : agent ? agent.team : GUEST_TEAM,
+      // With no team leader, the admin takes the payment and confirms it.
+      team_leader_id: handler?.id ?? null,
+      team_leader_name: handler?.name ?? null,
       guest_type: agent ? "lr_agent" : "non_lr",
       // Whose guest they are, when they came through a team leader's own link.
       guest_of_team_leader_id: invite.leader?.id ?? null,
       guest_of_registration_id: invite.agent?.id ?? null,
+      // Marks the team leader's link as used: it is for one guest only.
+      guest_link_code: invite.leader ? invite.linkCode : null,
     })
     if (error) {
       await removePhotos(photoPaths) // nothing was recorded, so drop the files
+      // Someone else registered through this link a moment ago.
+      if (error.code === "23505" && /guest_link_code/.test(`${error.message} ${error.details}`)) return fail(usedGuestLinkMessage(invite.leader?.name), 409)
       if (error.code === "23505") return fail("This email is already registered for ARES 2027.", 409)
       throw error
     }
 
-    const [fee, payment] = await Promise.all([getRegistrationFee().catch(() => null), getTlPaymentDetails("admin").catch(() => null)])
+    const [fee, payment, leaderContact] = await Promise.all([
+      getRegistrationFee().catch(() => null),
+      getTlPaymentDetails(handler?.id ?? "admin").catch(() => null),
+      getLeaderContact(handler?.id ?? null).catch(() => null),
+    ])
     return NextResponse.json(
-      { success: true, name, fee: fee === null ? null : fee * attendance.attendee_count, attendee_count: attendance.attendee_count, payment },
+      {
+        success: true,
+        name,
+        fee: fee === null ? null : fee * attendance.attendee_count,
+        attendee_count: attendance.attendee_count,
+        payment,
+        // Who to pay, when it is a team leader and not the admin.
+        team_leader: handler?.name ?? null,
+        leader_contact: leaderContact,
+      },
       { status: 201 },
     )
   } catch (error) {

@@ -178,8 +178,10 @@ export default function PersonDetail({
   }
 
   /** The guest link of one person (a team leader or an agent) and the guests who came through it. Admin only. */
-  const guestSection = (ownerName: string, code: string | null, guests: Registration[]) => {
+  const guestSection = (ownerName: string, code: string | null, guests: Registration[], ownerIsLeader = false) => {
     const link = code ? `${origin}/guest/${code}` : ""
+    // A team leader's link is for one guest: the guest who registered through this one, if any.
+    const usedBy = ownerIsLeader && code ? (guests.find((guest) => guest.guest_link_code === code) ?? null) : null
     return (
       <section className="rounded-2xl border border-[#d4a437]/60 bg-[#fdf8ea] p-5">
         <h3 className="flex items-center gap-2 text-base font-black text-[#2a1458]">
@@ -187,11 +189,23 @@ export default function PersonDetail({
         </h3>
         <p className="mt-2 text-sm leading-relaxed text-[#5c4a2a]">
           Give this link to {ownerName} for the guests they want to bring. Anyone who registers through it is recorded as their
-          guest, so you know who invited them. Guests still pay you unless you put them on a team in the Guests page.
+          guest, so you know who invited them.{" "}
+          {ownerIsLeader
+            ? `Each link is for one guest only: once a guest has registered through it, nobody else can. The guest appears on ${ownerName}'s dashboard and pays ${ownerName}, who confirms the payment like for one of their agents. You can take a guest back in the Guests page.`
+            : "Guests still pay you unless you put them on a team in the Guests page."}
         </p>
         {error ? (
           <p role="alert" className="mt-3 flex items-start gap-2 rounded-xl border border-[#b3261e]/25 bg-[#b3261e]/5 px-4 py-3 text-sm font-medium text-[#9a1c15]">
             <TriangleAlert size={18} className="mt-0.5 shrink-0" /> {error}
+          </p>
+        ) : null}
+        {usedBy ? (
+          <p className="mt-3 flex items-start gap-2 rounded-xl border border-[#d4a437]/60 bg-[#fdf3d7] px-4 py-3 text-sm font-medium text-[#4a3413]">
+            <Check size={18} className="mt-0.5 shrink-0 text-[#8a5a00]" />
+            <span>
+              <strong className="text-[#2a1458]">This link has been used</strong> by {usedBy.name}, so it does not take another guest.
+              To let {ownerName} bring one more guest, create a new link below. {usedBy.name} can still open this one to pay.
+            </span>
           </p>
         ) : null}
         {code ? (
@@ -211,7 +225,9 @@ export default function PersonDetail({
             </div>
             {confirmReplace ? (
               <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
-                <span className="text-[#9a1c15]">The current link will stop working. Guests already registered are kept.</span>
+                <span className="text-[#9a1c15]">
+                  {usedBy ? "A new, unused link replaces this one. Guests already registered are kept." : "The current link will stop working. Guests already registered are kept."}
+                </span>
                 <button type="button" onClick={() => makeLink(true)} disabled={busy} className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#b3261e] px-3 text-xs font-bold text-white hover:bg-[#9a1c15] disabled:opacity-60">
                   {busy ? <Loader2 size={14} className="animate-spin" /> : null} Yes, replace it
                 </button>
@@ -221,7 +237,7 @@ export default function PersonDetail({
               </div>
             ) : (
               <button type="button" onClick={() => setConfirmReplace(true)} className="mt-3 inline-flex items-center gap-1.5 text-sm font-semibold text-[#6b4a12] underline-offset-2 hover:underline">
-                <RefreshCw size={14} /> Replace with a new link
+                <RefreshCw size={14} /> {usedBy ? "Create a new link for another guest" : "Replace with a new link"}
               </button>
             )}
           </>
@@ -452,7 +468,7 @@ export default function PersonDetail({
           </dl>
         </section>
 
-        {isAdmin ? guestSection(leader.name, leader.guest_code, guests) : null}
+        {isAdmin ? guestSection(leader.name, leader.guest_code, guests, true) : null}
 
         <section>
           <h3 className={sectionTitle}>

@@ -14,11 +14,14 @@ import { UNPAID_HOURS, UNPAID_WINDOW } from "@/lib/unpaid-rule"
 const REGISTRATION_URL = `${SITE_URL}/registration`
 
 /** The email an agent gets when their unpaid registration is removed. */
-/** `guestUrl` is the guest registration link, for a guest: they register there again and pay the admin. */
-export function removalEmail(name: string, guestUrl?: string) {
+/**
+ * `guestUrl` is the guest registration link, for a guest: they register there again. A guest pays
+ * the admin, unless they are a team leader's own guest (`guestOfLeader`): that team leader's name.
+ */
+export function removalEmail(name: string, guestUrl?: string, guestOfLeader?: string | null) {
   const registerUrl = guestUrl ?? REGISTRATION_URL
-  const payee = guestUrl ? "the ARES admin" : "your team leader"
-  const contact = guestUrl ? "the ARES admin" : "your team leader or the ARES admin"
+  const payee = guestOfLeader || (guestUrl ? "the ARES admin" : "your team leader")
+  const contact = guestOfLeader ? `${guestOfLeader} or the ARES admin` : guestUrl ? "the ARES admin" : "your team leader or the ARES admin"
   const subject = "Your ARES 2027 registration was removed"
   const text = [
     `Hi ${name},`,
@@ -62,7 +65,28 @@ export function removalEmail(name: string, guestUrl?: string) {
   return { subject, text, html }
 }
 
-type Expired = { id: number; name: string; email: string; guest_type: string | null; agent_receipt_path: string | null; photo_paths: string[] | null }
+type Expired = {
+  id: number
+  name: string
+  email: string
+  guest_type: string | null
+  guest_of_team_leader_id: number | null
+  agent_receipt_path: string | null
+  photo_paths: string[] | null
+}
+
+/** Where a removed guest registers again, and who they pay: their team leader's own link when they came through one. */
+async function guestReturn(gone: Expired): Promise<{ url: string; leader: string | null }> {
+  if (gone.guest_of_team_leader_id !== null) {
+    const { data } = await createSupabaseAdmin().from("team_leaders").select("name,guest_code").eq("id", gone.guest_of_team_leader_id).maybeSingle()
+    // That link is for one guest: theirs again now they are removed, unless another guest has it.
+    const { count } = data?.guest_code
+      ? await createSupabaseAdmin().from("registrations").select("id", { count: "exact", head: true }).eq("guest_link_code", data.guest_code)
+      : { count: null }
+    if (data?.guest_code && !count) return { url: `${SITE_URL}/guest/${data.guest_code}`, leader: data.name }
+  }
+  return { url: `${SITE_URL}/guest/${await getGuestInviteCode()}`, leader: null }
+}
 
 /**
  * Removes every agent registration that is still unpaid, with no receipt uploaded, 3 days
@@ -103,7 +127,7 @@ export async function removeUnpaidRegistrations(now = Date.now()) {
       .eq("payment_status", "unpaid")
       .eq("confirmed_by_tl", false)
       .is("agent_receipt_at", null)
-      .select("id,name,email,guest_type,agent_receipt_path,photo_paths")
+      .select("id,name,email,guest_type,guest_of_team_leader_id,agent_receipt_path,photo_paths")
       .maybeSingle()
     if (deleteError) {
       console.error(`Could not remove unpaid registration ${row.id}:`, deleteError)
@@ -116,8 +140,8 @@ export async function removeUnpaidRegistrations(now = Date.now()) {
     if (gone.agent_receipt_path) await supabase.storage.from(RECEIPT_BUCKET).remove([gone.agent_receipt_path])
     try {
       // A guest registers again through the guest link, which the public registration page does not offer.
-      const guestUrl = gone.guest_type ? `${SITE_URL}/guest/${await getGuestInviteCode()}` : undefined
-      await sendLoggedEmail("removed", { to: gone.email, ...removalEmail(gone.name, guestUrl) })
+      const guest = gone.guest_type ? await guestReturn(gone) : null
+      await sendLoggedEmail("removed", { to: gone.email, ...removalEmail(gone.name, guest?.url, guest?.leader) })
       emailed++
     } catch (mailError) {
       console.error(`Removed unpaid registration ${gone.id} but could not email ${gone.email}:`, mailError)
