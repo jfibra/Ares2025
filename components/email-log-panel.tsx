@@ -27,6 +27,7 @@ const KIND_LABEL: Record<string, string> = {
   registered: "Payment received",
   removed: "Registration removed",
   report: "Daily report",
+  password: "Password reset",
   test: "Test",
 }
 const FILTERS = [
