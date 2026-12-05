@@ -12,6 +12,7 @@ import { CornerFlourish, GoldRule, Lotus, brownLattice, goldLattice, goldText } 
 import { OwnTicketFields, appendOwnTicket, emptyOwnTicket, ownTicketProblem } from "@/components/own-ticket-fields"
 import { noPhotos, type PhotoPair } from "@/components/photo-field"
 import { PaymentCard, ReceiptUpload } from "@/components/registration-page"
+import { RegistrationIncludes } from "@/components/registration-includes"
 import type { TlPaymentDetails } from "@/lib/registrations"
 import type { LeaderContact } from "@/lib/tl-contact"
 import { UNPAID_WINDOW } from "@/lib/unpaid-rule"
@@ -340,6 +341,7 @@ export default function GuestRegister({
                 </div>
               ) : (
                 <>
+                  {stage === "email" && !used ? <RegistrationIncludes className="mb-7" /> : null}
                   <div className="mb-7 text-center">
                     <p className="text-xs font-semibold uppercase tracking-[0.3em] text-[#b8862b]">ARES 2027</p>
                     <h2 className="mt-2 text-3xl font-black text-[#2a1458]">{used ? "This link has been used" : "Register as a guest"}</h2>
