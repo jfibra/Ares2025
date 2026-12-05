@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo } from "react"
+import { useMemo, useState } from "react"
 import { Building2, Shirt, Sparkles, Ticket, UserCog, Users } from "lucide-react"
 import { Pager, usePaged } from "@/components/pager"
 import { FilterBar, useTableFilters, type TableFilter } from "@/components/table-filters"
@@ -39,6 +39,7 @@ export default function AdminOverview({
   slotLimit: number
   fee: number | null
 }) {
+  const [shirtViewKey, setShirtViewKey] = useState("all")
   const stats = useMemo(() => {
     const leaderEmails = new Set(leaders.map((leader) => leader.email.toLowerCase()))
     const leaderRows = registrations.filter((r) => leaderEmails.has(r.email.toLowerCase()))
@@ -200,13 +201,23 @@ export default function AdminOverview({
 
   // The site's own surfaces: deep purple, maroon, bronze and gold, each with the gold lattice.
   // Polo shirts: one for each person joining, in the size they chose.
+  // Counted for everyone, or only for those at one point of paying, as the admin chooses.
+  const shirtCount = (rows: Registration[]) =>
+    rows.reduce((total, r) => total + (r.polo_shirt_size ? 1 : 0) + (r.polo_shirt_size_2 ? 1 : 0), 0)
+  const shirtViews = [
+    { key: "all", color: "#6a4ce2", label: "Expected", note: "Everyone registered, paid or not.", rows: registrations },
+    { key: "paid", color: "#1f6fb2", label: "Already paid", note: "Paid to a team leader or to the admin.", rows: registrations.filter((r) => r.payment_status !== "unpaid") },
+    { key: "unpaid", color: "#b3261e", label: "Not yet paid", note: "Registered, but no payment confirmed yet.", rows: registrations.filter((r) => r.payment_status === "unpaid") },
+    { key: "verified", color: "#1e7a4c", label: "Fully paid", note: "Payment received by the admin.", rows: registrations.filter((r) => r.payment_status === "verified") },
+  ]
+  const shirtView = shirtViews.find((view) => view.key === shirtViewKey) ?? shirtViews[0]
   const shirtsBySize = POLO_SHIRT_SIZES.map((size) => ({
     size,
-    count: registrations.reduce((total, r) => total + (r.polo_shirt_size === size ? 1 : 0) + (r.polo_shirt_size_2 === size ? 1 : 0), 0),
+    count: shirtView.rows.reduce((total, r) => total + (r.polo_shirt_size === size ? 1 : 0) + (r.polo_shirt_size_2 === size ? 1 : 0), 0),
   }))
   const totalShirts = shirtsBySize.reduce((total, item) => total + item.count, 0)
   const mostShirts = Math.max(1, ...shirtsBySize.map((item) => item.count))
-  const missingShirts = stats.totalPeople - totalShirts
+  const missingShirts = people(shirtView.rows) - totalShirts
 
   const heroCards = [
     { ...tiles[0], card: "from-[#2a1458] via-[#1a0d3d] to-[#3a1f74]", dark: true },
@@ -368,10 +379,34 @@ export default function AdminOverview({
             </p>
           </div>
           <div className="rounded-2xl border border-[#d4a437]/60 bg-[#fdf8ea] px-6 py-4 text-center">
-            <p className="text-xs font-semibold uppercase tracking-wider text-[#7a6a4a]">Total shirts</p>
-            <p className="mt-1 text-4xl font-black leading-none tabular-nums text-[#2a1458]">{count(totalShirts)}</p>
+            <p className="text-xs font-semibold uppercase tracking-wider text-[#7a6a4a]">
+              {shirtView.key === "all" ? "Total shirts" : `${shirtView.label} shirts`}
+            </p>
+            <p className="mt-1 text-4xl font-black leading-none tabular-nums" style={{ color: shirtView.color }}>{count(totalShirts)}</p>
           </div>
         </div>
+        {/* Which shirts to count: all of them, or only those at one point of paying. */}
+        <div role="group" aria-label="Which shirts to count" className="mt-5 flex flex-wrap gap-2">
+          {shirtViews.map((view) => {
+            const chosen = view.key === shirtView.key
+            return (
+              <button
+                key={view.key}
+                type="button"
+                aria-pressed={chosen}
+                onClick={() => setShirtViewKey(view.key)}
+                className={`inline-flex items-center gap-2 rounded-full border-2 px-4 py-2 text-sm font-semibold transition-colors ${
+                  chosen ? "text-white" : "bg-white text-[#4a3413]"
+                }`}
+                style={{ borderColor: view.color, backgroundColor: chosen ? view.color : undefined }}
+              >
+                <span aria-hidden className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: chosen ? "#ffffff" : view.color }} />
+                {view.label} <span className="tabular-nums opacity-80">· {count(shirtCount(view.rows))}</span>
+              </button>
+            )
+          })}
+        </div>
+        <p className="mt-2 text-xs text-[#7a6a4a]">{shirtView.note}</p>
         {/* Columns by size, smallest to largest, each labelled with its count. */}
         <ul className="mt-6 grid grid-cols-4 gap-3 sm:grid-cols-8">
           {shirtsBySize.map((item) => (
@@ -380,7 +415,7 @@ export default function AdminOverview({
               <span className="mt-1 flex h-28 w-full items-end justify-center border-b border-[#e3d3a8]">
                 <span
                   className="w-6 rounded-t"
-                  style={{ height: item.count ? `${Math.max((item.count / mostShirts) * 100, 4)}%` : "0%", backgroundColor: "#6a4ce2" }}
+                  style={{ height: item.count ? `${Math.max((item.count / mostShirts) * 100, 4)}%` : "0%", backgroundColor: shirtView.color }}
                 />
               </span>
               <span className="mt-2 text-sm font-semibold text-[#4a3413]">{item.size}</span>
