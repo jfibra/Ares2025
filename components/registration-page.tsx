@@ -810,16 +810,7 @@ const RegistrationPage = ({ slots = null }: { slots?: { limit: number; left: num
                     <Ticket size={18} className="shrink-0 text-[#f0c24b]" />
                     {slots.left > 0 ? (
                       <>
-                        <span>
-                          Only <span className={`text-lg font-black sm:text-xl ${goldText}`}>{slots.limit.toLocaleString()} slots</span>{" "}
-                          available
-                          {slots.left < slots.limit ? (
-                            <>
-                              , <span className="font-bold text-[#fbe7a1]">limited slots left</span>
-                            </>
-                          ) : null}
-                          .
-                        </span>
+                        <span className="font-bold text-[#fbe7a1]">Limited slots left.</span>
                         <span className="font-semibold text-[#fbe7a1]">Register for your slot now.</span>
                       </>
                     ) : (
