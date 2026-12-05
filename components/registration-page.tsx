@@ -815,12 +815,12 @@ const RegistrationPage = ({ slots = null }: { slots?: { limit: number; left: num
                           available
                           {slots.left < slots.limit ? (
                             <>
-                              , <span className="font-bold text-[#fbe7a1]">{slots.left.toLocaleString()} left</span>
+                              , <span className="font-bold text-[#fbe7a1]">limited slots left</span>
                             </>
                           ) : null}
                           .
                         </span>
-                        <span className="font-semibold text-[#fbe7a1]">Reserve your slot now.</span>
+                        <span className="font-semibold text-[#fbe7a1]">Register for your slot now.</span>
                       </>
                     ) : (
                       <span className="font-semibold text-[#fbe7a1]">
