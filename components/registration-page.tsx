@@ -51,6 +51,7 @@ import {
   type TlPaymentDetails,
 } from "@/lib/registrations"
 import { PhotoField } from "@/components/photo-field"
+import { RegistrationIncludes } from "@/components/registration-includes"
 import { isAdminTeam } from "@/lib/direct-teams"
 import type { LeaderContact } from "@/lib/tl-contact"
 import { GENERAL_REGISTRATION_NOTICE, generalRegistrationOpensAtMs } from "@/lib/registration-opening"
@@ -835,6 +836,7 @@ const RegistrationPage = ({ slots = null }: { slots?: { limit: number; left: num
 
           <div className="container relative mx-auto px-4 sm:px-6">
             <Reveal className="mx-auto max-w-5xl">
+              {stage === "email" ? <RegistrationIncludes className="mb-6 shadow-[0_20px_50px_-30px_rgba(58,13,42,0.45)]" /> : null}
               <div className="overflow-hidden rounded-[28px] border border-[#d4a437]/60 bg-white shadow-[0_30px_80px_-30px_rgba(58,13,42,0.45)] lg:grid lg:grid-cols-5">
                 {/* Welcome panel */}
                 <aside

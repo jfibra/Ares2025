@@ -12,6 +12,7 @@ import { staggerContainer, staggerItem } from "@/components/motion"
 import { CornerFlourish, GoldRule, Lotus, brownLattice, goldLattice, goldText } from "@/components/thai-ornaments"
 import { OwnTicketFields, appendOwnTicket, emptyOwnTicket, ownTicketDetailsProblem } from "@/components/own-ticket-fields"
 import { noPhotos, photosProblem, type PhotoPair } from "@/components/photo-field"
+import { RegistrationIncludes } from "@/components/registration-includes"
 
 const LOGO_URL = "https://filipinohomes123.s3.ap-southeast-1.amazonaws.com/ares/logo/ARES+Landscape+LOGO.png"
 
@@ -316,6 +317,7 @@ export default function TeamLeaderRegister({ invite }: { invite: string | null }
                 </div>
               ) : (
                 <>
+                  {!leader ? <RegistrationIncludes className="mb-7" /> : null}
                   <div id="tl-register-top" className="mb-7 scroll-mt-6 text-center">
                     <p className="text-xs font-semibold uppercase tracking-[0.3em] text-[#b8862b]">ARES 2027</p>
                     <h2 className="mt-2 text-3xl font-black text-[#2a1458]">Register as team leader</h2>
