@@ -93,6 +93,7 @@ import {
 const LOGO_URL = "https://filipinohomes123.s3.ap-southeast-1.amazonaws.com/ares/logo/ARES+Landscape+LOGO.png"
 
 type Role = "admin" | "tl"
+type SettingsSection = "fee" | "slots" | "timer" | "payment" | "link" | "accounts" | "attendees"
 type Tab = "overview" | "report" | "qr" | "emails" | "pending" | "confirmed" | "remittances" | "leaders" | "assign" | "declined" | "guests" | "adminteam" | "settings" | "payment" | "payadmin"
 type Row = Record<string, unknown> & { id: number }
 type Column = {
@@ -298,6 +299,12 @@ export default function PortalDashboard({
   const [inviteToken, setInviteToken] = useState(initialInviteToken)
   const [guestInviteToken, setGuestInviteToken] = useState(initialGuestInviteToken)
   const [tab, setTab] = useState<Tab>(role === "admin" ? "overview" : "report")
+  // Which part of Settings is open: one at a time, picked from the list beside it.
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>("fee")
+  const openSettings = (section: SettingsSection) => {
+    setSettingsSection(section)
+    changeTab("settings")
+  }
   // The person whose page is open (opened by clicking their row).
   const [detail, setDetail] = useState<PersonTarget | null>(null)
   const [query, setQuery] = useState("")
@@ -1411,7 +1418,7 @@ export default function PortalDashboard({
                   : "You cannot confirm payments until the admin sets it."}
               </p>
               {isAdmin ? (
-                <button type="button" onClick={() => changeTab("settings")} className={goldButton}>
+                <button type="button" onClick={() => openSettings("fee")} className={goldButton}>
                   <Settings size={16} /> Set the fee
                 </button>
               ) : null}
@@ -1429,7 +1436,7 @@ export default function PortalDashboard({
                 <span className="font-semibold">Team leaders cannot see where to send the money yet.</span> Add your bank or
                 e-wallet accounts and they will be shown when a team leader sends a payment.
               </p>
-              <button type="button" onClick={() => changeTab("settings")} className={goldButton}>
+              <button type="button" onClick={() => openSettings("payment")} className={goldButton}>
                 <QrCode size={16} /> Add payment details
               </button>
             </div>
@@ -1790,27 +1797,62 @@ export default function PortalDashboard({
           ) : tab === "assign" ? (
             <TlAssignPanel leaders={leaders} call={call} onOpenSettings={() => changeTab("settings")} />
           ) : tab === "settings" ? (
-            <>
-              <FeePanel fee={fee} busy={busyKey === "fee"} onSave={saveFee} />
-              <SlotsPanel limit={slotLimit} taken={slotsTaken} busy={busyKey === "slots"} onSave={saveSlots} />
-              <PaymentTimerPanel
-                timer={paymentTimer}
-                waiting={rows.filter((r) => !isLeaderRow(r) && isOnPaymentClock(r)).length}
-                busy={busyKey === "timer"}
-                onSave={savePaymentTimer}
+            <div className="lg:grid lg:grid-cols-[16rem_minmax(0,1fr)] lg:items-start lg:gap-6">
+              <SettingsNav
+                current={settingsSection}
+                onChange={setSettingsSection}
+                items={[
+                  { id: "fee", label: "Registration fee", icon: Banknote, hint: fee === null ? "Not set yet" : `${formatMoney(fee)} per person`, alert: fee === null },
+                  {
+                    id: "slots",
+                    label: "Slots",
+                    icon: Ticket,
+                    hint: slotsTaken >= slotLimit ? "Registration is full" : `${(slotLimit - slotsTaken).toLocaleString()} of ${slotLimit.toLocaleString()} left`,
+                    alert: slotsTaken >= slotLimit,
+                  },
+                  { id: "timer", label: "Payment timer", icon: Clock, hint: paymentTimer.on ? `On · ${UNPAID_WINDOW} to pay` : "Turned off", alert: !paymentTimer.on },
+                  {
+                    id: "payment",
+                    label: "Payment details",
+                    icon: QrCode,
+                    hint: adminAccounts.length ? `${adminAccounts.length} ${adminAccounts.length === 1 ? "account" : "accounts"}` : "None added yet",
+                    alert: adminAccounts.length === 0,
+                  },
+                  { id: "link", label: "Team leader link", icon: Link2, hint: "Registration link and QR code" },
+                  { id: "accounts", label: "Team leader accounts", icon: LogIn, hint: `Open one of ${leaders.length.toLocaleString()}` },
+                  { id: "attendees", label: "ARES 2025 attendees", icon: Mail, hint: "List and invitations" },
+                ]}
               />
-              <OpenAccountPanel leaders={leaders} busyId={busyKey?.startsWith("open-") ? Number(busyKey.slice(5)) : null} onOpen={openLeaderAccount} />
-              <PastAttendeesPanel call={call} />
-              <PaymentDetailsPanel
-                audience="leaders"
-                accounts={adminAccounts}
-                fee={fee}
-                onAdd={(form) => changeAdminAccounts("/api/admin/payment-details", { method: "POST", body: form })}
-                onUpdate={(id, form) => changeAdminAccounts(`/api/admin/payment-details/${id}`, { method: "PUT", body: form })}
-                onDelete={(id) => changeAdminAccounts(`/api/admin/payment-details/${id}`, { method: "DELETE" })}
-              />
-              <InvitePanel audience="tl" token={inviteToken} busy={busyKey === "invite"} onRegenerate={() => setPendingAction({ kind: "regenerate" })} />
-            </>
+              <div className="min-w-0">
+                {settingsSection === "fee" ? (
+                  <FeePanel fee={fee} busy={busyKey === "fee"} onSave={saveFee} />
+                ) : settingsSection === "slots" ? (
+                  <SlotsPanel limit={slotLimit} taken={slotsTaken} busy={busyKey === "slots"} onSave={saveSlots} />
+                ) : settingsSection === "timer" ? (
+                  <PaymentTimerPanel
+                    timer={paymentTimer}
+                    waiting={rows.filter((r) => !isLeaderRow(r) && isOnPaymentClock(r)).length}
+                    busy={busyKey === "timer"}
+                    onSave={savePaymentTimer}
+                  />
+                ) : settingsSection === "payment" ? (
+                  <PaymentDetailsPanel
+                    audience="leaders"
+                    accounts={adminAccounts}
+                    fee={fee}
+                    onAdd={(form) => changeAdminAccounts("/api/admin/payment-details", { method: "POST", body: form })}
+                    onUpdate={(id, form) => changeAdminAccounts(`/api/admin/payment-details/${id}`, { method: "PUT", body: form })}
+                    onDelete={(id) => changeAdminAccounts(`/api/admin/payment-details/${id}`, { method: "DELETE" })}
+                  />
+                ) : settingsSection === "link" ? (
+                  <InvitePanel audience="tl" token={inviteToken} busy={busyKey === "invite"} onRegenerate={() => setPendingAction({ kind: "regenerate" })} />
+                ) : settingsSection === "accounts" ? (
+                  <OpenAccountPanel leaders={leaders} busyId={busyKey?.startsWith("open-") ? Number(busyKey.slice(5)) : null} onOpen={openLeaderAccount} />
+                ) : (
+                  <PastAttendeesPanel call={call} />
+                )}
+              </div>
+            </div>
           ) : (
             <>
               <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
@@ -3018,12 +3060,62 @@ function PaymentTimerPanel({ timer, waiting, busy, onSave }: { timer: PaymentTim
   )
 }
 
+type SettingsNavItem = { id: SettingsSection; label: string; icon: typeof Settings; hint: string; alert?: boolean }
+
+/**
+ * Admin, in Settings: the list of sections. A column beside the open section on a wide screen,
+ * a row to swipe on a phone. `alert` marks a section that needs the admin's attention.
+ */
+function SettingsNav({ items, current, onChange }: { items: SettingsNavItem[]; current: SettingsSection; onChange: (section: SettingsSection) => void }) {
+  return (
+    <nav
+      aria-label="Settings sections"
+      className="mt-4 rounded-2xl border border-[#d4a437]/50 bg-white p-2 shadow-[0_24px_60px_-34px_rgba(58,13,42,0.5)] lg:sticky lg:top-4 lg:p-3"
+    >
+      <p className="hidden px-3 pb-2 pt-1 text-xs font-semibold uppercase tracking-[0.3em] text-[#b8862b] lg:block">Settings</p>
+      <ul className="flex gap-2 overflow-x-auto lg:flex-col lg:gap-1 lg:overflow-visible">
+        {items.map((item) => {
+          const chosen = item.id === current
+          const Icon = item.icon
+          return (
+            <li key={item.id} className="shrink-0">
+              <button
+                type="button"
+                aria-current={chosen ? "page" : undefined}
+                onClick={() => onChange(item.id)}
+                className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors ${
+                  chosen ? "bg-[#2a1458] text-white" : "text-[#4a3413] hover:bg-[#fdf3d7]"
+                }`}
+              >
+                <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-lg ${chosen ? "bg-white/15 text-[#fbe7a1]" : "bg-[#fdf3d7] text-[#b8862b]"}`}>
+                  <Icon size={18} />
+                </span>
+                <span className="min-w-0">
+                  <span className="block whitespace-nowrap text-sm font-bold">{item.label}</span>
+                  <span className={`block whitespace-nowrap text-xs lg:whitespace-normal ${chosen ? "text-[#fbe7a1]" : item.alert ? "font-semibold text-[#9a1c15]" : "text-[#7a6a4a]"}`}>
+                    {item.hint}
+                  </span>
+                </span>
+              </button>
+            </li>
+          )
+        })}
+      </ul>
+    </nav>
+  )
+}
+
 /** Admin only: how many people can register before registration closes by itself. */
 function SlotsPanel({ limit, taken, busy, onSave }: { limit: number; taken: number; busy: boolean; onSave: (limit: number) => void }) {
   const [value, setValue] = useState(String(limit))
   useEffect(() => setValue(String(limit)), [limit])
   const parsed = Number(value)
   const valid = value.trim() !== "" && Number.isInteger(parsed) && parsed >= 0 && parsed <= 100_000
+  // Adding to the total, which is the usual need: registration is nearly full and more are wanted.
+  const [extra, setExtra] = useState("")
+  const more = Number(extra)
+  const canAdd = extra.trim() !== "" && Number.isInteger(more) && more > 0 && limit + more <= 100_000
+  useEffect(() => setExtra(""), [limit])
   const left = Math.max(0, limit - taken)
   const percent = limit > 0 ? Math.min(100, Math.round((taken / limit) * 100)) : 100
 
@@ -3061,13 +3153,66 @@ function SlotsPanel({ limit, taken, busy, onSave }: { limit: number; taken: numb
       <form
         onSubmit={(e) => {
           e.preventDefault()
+          if (canAdd) onSave(limit + more)
+        }}
+        className="mt-6 max-w-xl rounded-2xl border border-[#d4a437]/60 bg-[#fdf8ea] p-5"
+      >
+        <h3 className="text-lg font-black text-[#2a1458]">Add more slots</h3>
+        <p className="mt-1 text-sm leading-relaxed text-[#5c4a2a]">Pick how many to add, or type your own number. They open for registration at once.</p>
+        <div className="mt-4 flex flex-wrap gap-2">
+          {[10, 25, 50, 100].map((amount) => (
+            <button
+              key={amount}
+              type="button"
+              aria-pressed={extra === String(amount)}
+              onClick={() => setExtra(String(amount))}
+              className={`h-10 rounded-full border px-4 text-sm font-bold tabular-nums transition-colors ${
+                extra === String(amount) ? "border-[#2a1458] bg-[#2a1458] text-[#fbe7a1]" : "border-[#d4a437]/60 bg-white text-[#4a3413] hover:border-[#2a1458]"
+              }`}
+            >
+              +{amount}
+            </button>
+          ))}
+        </div>
+        <div className="mt-4 flex flex-wrap items-end gap-3">
+          <div>
+            <label htmlFor="slot-extra" className={fieldLabel}>
+              Slots to add
+            </label>
+            <input
+              id="slot-extra"
+              type="number"
+              inputMode="numeric"
+              min={1}
+              step={1}
+              placeholder="e.g. 50"
+              value={extra}
+              onChange={(e) => setExtra(e.target.value)}
+              className={`${fieldClass} w-40 tabular-nums`}
+            />
+          </div>
+          <button type="submit" disabled={!canAdd || busy} className={goldButton}>
+            {busy ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />} {canAdd ? `Add ${more.toLocaleString()} slots` : "Add slots"}
+          </button>
+        </div>
+        {canAdd ? (
+          <p className="mt-3 text-sm text-[#5c4a2a]">
+            Total goes from {limit.toLocaleString()} to <span className="font-bold text-[#2a1458]">{(limit + more).toLocaleString()}</span>, leaving{" "}
+            <span className="font-bold text-[#2a1458]">{Math.max(0, limit + more - taken).toLocaleString()}</span> open.
+          </p>
+        ) : null}
+      </form>
+
+      <form
+        onSubmit={(e) => {
+          e.preventDefault()
           if (valid) onSave(parsed)
         }}
-        className="mt-5 flex flex-wrap items-end gap-3"
+        className="mt-6 flex flex-wrap items-end gap-3"
       >
         <div>
           <label htmlFor="slot-limit" className={fieldLabel}>
-            Total slots
+            Or set the exact total
           </label>
           <input
             id="slot-limit"
@@ -3081,7 +3226,7 @@ function SlotsPanel({ limit, taken, busy, onSave }: { limit: number; taken: numb
           />
         </div>
         <button type="submit" disabled={!valid || busy || parsed === limit} className={goldButton}>
-          {busy ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />} Save slots
+          {busy ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />} Save total
         </button>
         {valid && parsed < taken ? (
           <p className="pb-3 text-sm text-[#9a1c15]">Lower than the {taken.toLocaleString()} already registered: nobody else can register.</p>
