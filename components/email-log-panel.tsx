@@ -26,6 +26,7 @@ const KIND_LABEL: Record<string, string> = {
   invitation: "Pre-registration invitation",
   registered: "Payment received",
   removed: "Registration removed",
+  reminder: "Not yet confirmed reminder",
   report: "Daily report",
   password: "Password reset",
   test: "Test",
