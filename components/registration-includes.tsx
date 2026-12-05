@@ -15,7 +15,7 @@ export function RegistrationIncludes({ className = "" }: { className?: string })
       aria-labelledby="registration-includes-title"
       className={`rounded-2xl border border-[#d4a437]/60 bg-gradient-to-b from-[#fffaf0] to-[#fdf3d7] p-5 text-left sm:p-6 ${className}`}
     >
-      <p className="text-xs font-semibold uppercase tracking-[0.3em] text-[#b8862b]">ARES Bangkok 2026</p>
+      <p className="text-xs font-semibold uppercase tracking-[0.3em] text-[#b8862b]">ARES Bangkok 2027</p>
       <h2 id="registration-includes-title" className="mt-1 text-xl font-black text-[#2a1458]">
         Your Registration Includes:
       </h2>
