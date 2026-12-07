@@ -277,7 +277,9 @@ export default function PersonDetail({
     const invitedByAgent = row.guest_of_registration_id !== null ? registrations.find((r) => r.id === row.guest_of_registration_id) : null
     const ownGuests = registrations.filter((r) => r.guest_of_registration_id === row.id)
     const ownLeader = leaders.find((l) => l.email.toLowerCase() === row.email.toLowerCase())
-    title = row.name
+    // A couple account where only one is joining is shown under that person's name, not the account's.
+    const shownName = row.attendees || row.name
+    title = shownName
     subtitle = ownLeader ? "Team leader's own registration" : row.guest_type ? "Guest registration" : "Agent registration"
     body = (
       <>
@@ -427,7 +429,7 @@ export default function PersonDetail({
               .
             </p>
           ) : (
-            guestSection(row.name, row.guest_code, ownGuests, false, row.team_leader_id !== null ? row.team_leader_name : null)
+            guestSection(shownName, row.guest_code, ownGuests, false, row.team_leader_id !== null ? row.team_leader_name : null)
           )
         ) : null}
       </>
