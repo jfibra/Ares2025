@@ -191,7 +191,7 @@ export default function AdminManagedAgents({
                     >
                       <td className="px-4 py-4 text-right tabular-nums text-[#a89a7c]">{paged.start + index + 1}</td>
                       <td className="min-w-[13rem] max-w-[19rem] break-words px-4 py-4">
-                        <p className="font-semibold leading-snug text-[#2a1458]">{agent.name}</p>
+                        <p className="font-semibold leading-snug text-[#2a1458]">{agent.attendees || agent.name}</p>
                         <a href={`mailto:${agent.email}`} className="mt-0.5 block break-all text-xs text-[#0078b6] hover:underline">
                           {agent.email}
                         </a>

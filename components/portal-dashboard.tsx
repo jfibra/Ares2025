@@ -621,7 +621,8 @@ export default function PortalDashboard({
       cell: personCell,
       render: (r) => (
         <PersonCell
-          name={r.name}
+          // A couple account where only one is joining is listed under that person's name.
+          name={r.attendees || r.name}
           email={r.email}
           badge={
             isLeaderRow(r) ? (
