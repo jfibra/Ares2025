@@ -2,6 +2,10 @@ import type { Metadata } from "next"
 import Navbar from "@/components/navbar"
 import Footer from "@/components/footer"
 import SponsorsPage from "@/components/sponsors-page"
+import { listPublicSponsors } from "@/lib/sponsor-store"
+
+// Read on every visit, so a sponsor the admin registers shows up right away.
+export const dynamic = "force-dynamic"
 
 const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || "https://asianrealestatesummit.com"
 
@@ -49,11 +53,16 @@ export const metadata: Metadata = {
   },
 }
 
-export default function Page() {
+export default async function Page() {
+  // If the sponsors cannot be read, the page still opens, with every place shown as reserved.
+  const sponsors = await listPublicSponsors().catch((error) => {
+    console.error("Sponsors page could not load the sponsors:", error)
+    return []
+  })
   return (
     <>
       <Navbar />
-      <SponsorsPage />
+      <SponsorsPage sponsors={sponsors} />
       <Footer />
     </>
   )
