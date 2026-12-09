@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react"
 import { Check, Copy, Facebook, ImageIcon, Link2, Loader2, LogIn, Mail, Phone, Receipt, RefreshCw, Sparkles, TriangleAlert } from "lucide-react"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import CancelRegistration from "@/components/cancel-registration"
 import { GoldRule } from "@/components/thai-ornaments"
 import { poloSizesLabel, splitCouple, type Registration, type TeamLeader } from "@/lib/registrations"
 
@@ -87,6 +88,7 @@ export default function PersonDetail({
   onLeaderChange,
   onRegistrationChange,
   onRegistrationEmailed,
+  onCancelled,
   onClose,
 }: {
   /** Who to show; null closes the page. */
@@ -108,6 +110,8 @@ export default function PersonDetail({
   onRegistrationChange: (registrationId: number, guestCode: string) => void
   /** Called after the "you are registered" email was sent to a registrant, with the time it was sent. */
   onRegistrationEmailed?: (registrationId: number, sentAt: string) => void
+  /** Admin only: called after a cancellation, with the registration as it is now (null when all of it was cancelled). */
+  onCancelled?: (registrationId: number, registration: Registration | null) => void
   onClose: () => void
 }) {
   const [origin, setOrigin] = useState("")
@@ -431,6 +435,10 @@ export default function PersonDetail({
           ) : (
             guestSection(shownName, row.guest_code, ownGuests, false, row.team_leader_id !== null ? row.team_leader_name : null)
           )
+        ) : null}
+
+        {isAdmin && onCancelled ? (
+          <CancelRegistration row={row} call={call} onCancelled={(_cancellation, registration) => onCancelled(row.id, registration)} />
         ) : null}
       </>
     )

@@ -7,6 +7,7 @@ import { MotionConfig, motion } from "framer-motion"
 import QRCode from "qrcode"
 import {
   Award,
+  Ban,
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
@@ -58,6 +59,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Counter } from "@/components/motion"
 import AdminManagedAgents from "@/components/admin-managed-agents"
 import AdminGuestForm from "@/components/admin-guest-form"
+import AdminCancellationsPanel from "@/components/admin-cancellations-panel"
 import AdminSponsorsPanel from "@/components/admin-sponsors-panel"
 import AgentQrPanel from "@/components/agent-qr-panel"
 import EmailLogPanel from "@/components/email-log-panel"
@@ -96,7 +98,7 @@ const LOGO_URL = "https://filipinohomes123.s3.ap-southeast-1.amazonaws.com/ares/
 
 type Role = "admin" | "tl"
 type SettingsSection = "fee" | "slots" | "timer" | "payment" | "link" | "accounts" | "attendees"
-type Tab = "overview" | "report" | "qr" | "emails" | "pending" | "confirmed" | "remittances" | "leaders" | "assign" | "declined" | "guests" | "adminteam" | "sponsors" | "settings" | "payment" | "payadmin"
+type Tab = "overview" | "report" | "qr" | "emails" | "pending" | "confirmed" | "remittances" | "leaders" | "assign" | "declined" | "guests" | "adminteam" | "sponsors" | "cancelled" | "settings" | "payment" | "payadmin"
 type Row = Record<string, unknown> & { id: number }
 type Column = {
   key: string
@@ -993,7 +995,7 @@ export default function PortalDashboard({
     setTab(next)
     setQuery("")
     setExpanded(null)
-    const key = { overview: "", report: "", qr: "", emails: "", sponsors: "", pending: "registration_date", confirmed: "registration_date", remittances: "submitted_at", leaders: "created_at", declined: "declined_at", guests: "", adminteam: "", settings: "", assign: "", payment: "", payadmin: "" }[next]
+    const key = { overview: "", report: "", qr: "", emails: "", sponsors: "", cancelled: "", pending: "registration_date", confirmed: "registration_date", remittances: "submitted_at", leaders: "created_at", declined: "declined_at", guests: "", adminteam: "", settings: "", assign: "", payment: "", payadmin: "" }[next]
     setSort({ key, direction: "desc" })
   }
 
@@ -1016,6 +1018,7 @@ export default function PortalDashboard({
       guests: "",
       adminteam: "",
       sponsors: "",
+      cancelled: "",
       settings: "",
       assign: "",
       payment: "",
@@ -1104,6 +1107,7 @@ export default function PortalDashboard({
           { id: "assign" as Tab, label: "Assign TL", icon: UserPlus },
           { id: "adminteam" as Tab, label: "Team accounts", count: adminTeamAgents.length, icon: KeyRound },
           { id: "guests" as Tab, label: "Guests", count: guests.length, icon: Sparkles },
+          { id: "cancelled" as Tab, label: "Cancelled", icon: Ban },
           { id: "sponsors" as Tab, label: "Sponsors", icon: Award },
           { id: "qr" as Tab, label: "Agent QR code", icon: QrCode },
           { id: "emails" as Tab, label: "Email log", icon: Mail },
@@ -1229,7 +1233,7 @@ export default function PortalDashboard({
   // On a phone each row is a card: these values need the card's full width.
   const wideOnCard = new Set(["agent_receipt_at", "reason", "status", "time_left", "team", "team_leader_name", "reference_no"])
 
-  const emptyText: Record<Exclude<Tab, "overview" | "report" | "qr" | "emails" | "settings" | "payment" | "payadmin" | "assign" | "guests" | "adminteam" | "sponsors">, [string, string]> = {
+  const emptyText: Record<Exclude<Tab, "overview" | "report" | "qr" | "emails" | "settings" | "payment" | "payadmin" | "assign" | "guests" | "adminteam" | "sponsors" | "cancelled">, [string, string]> = {
     pending: isAdmin
       ? ["No agents waiting to pay", "Agents appear here after they register, until their team leader confirms their payment."]
       : ["No one waiting for you", "Your own registration and your agents' appear here until the payment is confirmed. Check each receipt and confirm once they pay you."],
@@ -1653,6 +1657,8 @@ export default function PortalDashboard({
             <AgentQrPanel />
           ) : tab === "emails" ? (
             <EmailLogPanel call={call} />
+          ) : tab === "cancelled" ? (
+            <AdminCancellationsPanel call={call} />
           ) : tab === "sponsors" ? (
             <AdminSponsorsPanel call={call} />
           ) : tab === "payment" ? (
@@ -2133,6 +2139,11 @@ export default function PortalDashboard({
           onLeaderChange={(leaderId, guestCode) => setLeaders((all) => all.map((l) => (l.id === leaderId ? { ...l, guest_code: guestCode } : l)))}
           onRegistrationEmailed={(registrationId, sentAt) => setRows((all) => all.map((r) => (r.id === registrationId ? { ...r, confirmation_emailed_at: sentAt } : r)))}
           onRegistrationChange={(registrationId, guestCode) => setRows((all) => all.map((r) => (r.id === registrationId ? { ...r, guest_code: guestCode } : r)))}
+          onCancelled={(registrationId, registration) => {
+            // Wholly cancelled: the registration is gone. One of a couple: it stays, as one person.
+            setRows((all) => (registration ? all.map((r) => (r.id === registrationId ? registration : r)) : all.filter((r) => r.id !== registrationId)))
+            if (!registration) setDetail(null)
+          }}
           onClose={() => setDetail(null)}
         />
 
