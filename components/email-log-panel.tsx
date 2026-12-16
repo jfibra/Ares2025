@@ -1,7 +1,8 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
-import { Eye, EyeOff, Mail, MousePointerClick, RefreshCw, Search, TriangleAlert } from "lucide-react"
+import { Eye, EyeOff, Mail, MousePointerClick, PenLine, RefreshCw, Search, TriangleAlert } from "lucide-react"
+import EmailCompose from "@/components/email-compose"
 import { Pager, usePaged } from "@/components/pager"
 
 // Admin: every email the site sent, and whether the person has seen it.
@@ -30,6 +31,7 @@ const KIND_LABEL: Record<string, string> = {
   report: "Daily report",
   password: "Password reset",
   test: "Test",
+  custom: "Custom email",
 }
 const FILTERS = [
   ["all", "All"],
@@ -73,6 +75,7 @@ export default function EmailLogPanel({ call }: { call: Call }) {
   const [filter, setFilter] = useState<Filter>("all")
   const [kind, setKind] = useState("all")
   const [search, setSearch] = useState("")
+  const [composing, setComposing] = useState(false)
 
   const load = async () => {
     setLoading(true)
@@ -124,15 +127,28 @@ export default function EmailLogPanel({ call }: { call: Call }) {
             person opens it or presses its button.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={load}
-          disabled={loading}
-          className="inline-flex h-11 items-center gap-2 rounded-xl border border-[#e3d3a8] bg-white px-4 text-sm font-semibold text-[#4a3413] transition-colors hover:border-[#c9972f] disabled:opacity-50"
-        >
-          <RefreshCw size={16} className={loading ? "animate-spin" : ""} /> Refresh
-        </button>
+        <div className="flex flex-wrap gap-2">
+          {!composing ? (
+            <button
+              type="button"
+              onClick={() => setComposing(true)}
+              className="inline-flex h-11 items-center gap-2 rounded-xl bg-[#2a1458] px-4 text-sm font-bold text-[#fbe7a1] transition-colors hover:bg-[#3a1d78]"
+            >
+              <PenLine size={16} /> Write an email
+            </button>
+          ) : null}
+          <button
+            type="button"
+            onClick={load}
+            disabled={loading}
+            className="inline-flex h-11 items-center gap-2 rounded-xl border border-[#e3d3a8] bg-white px-4 text-sm font-semibold text-[#4a3413] transition-colors hover:border-[#c9972f] disabled:opacity-50"
+          >
+            <RefreshCw size={16} className={loading ? "animate-spin" : ""} /> Refresh
+          </button>
+        </div>
       </div>
+
+      {composing ? <EmailCompose call={call} onClose={() => setComposing(false)} onSent={load} /> : null}
 
       {error ? (
         <p role="alert" className="mt-4 flex items-start gap-2 rounded-xl border border-[#b3261e]/25 bg-[#b3261e]/5 px-4 py-3 text-sm font-medium text-[#9a1c15]">
@@ -224,8 +240,9 @@ export default function EmailLogPanel({ call }: { call: Call }) {
               {paged.pageRows.map((row) => (
                 <li key={row.id} className="grid gap-1.5 bg-white px-4 py-3 text-sm odd:bg-[#fffdf6] md:grid-cols-[minmax(0,2fr)_minmax(0,1.3fr)_7.5rem_minmax(0,1.6fr)] md:items-center md:gap-4">
                   <span className="break-all font-semibold text-[#2a1458]">{row.email}</span>
-                  <span className="text-[#5c4a2a]" title={row.subject}>
+                  <span className="min-w-0 text-[#5c4a2a]" title={row.subject}>
                     {KIND_LABEL[row.kind] ?? row.kind}
+                    {row.kind === "custom" ? <span className="block truncate text-xs text-[#7a6a4a]">{row.subject}</span> : null}
                   </span>
                   <span className="tabular-nums text-[#5c4a2a]">{when(row.sent_at)}</span>
                   <span className="flex flex-wrap items-center gap-x-2 gap-y-1">

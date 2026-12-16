@@ -61,7 +61,9 @@ const isConnectionError = (error: unknown) => {
 // on the first for every email. Kept in memory, so it is only a shortcut, never a rule.
 let primaryDownUntil = 0
 
-type Message = { to: string; subject: string; text: string; html: string }
+/** A file sent along with an email. */
+export type MailAttachment = { filename: string; content: Buffer; contentType?: string }
+type Message = { to: string; subject: string; text: string; html: string; attachments?: MailAttachment[] }
 
 /**
  * Thrown when no account could send. `route` is the last account that was tried, and
@@ -131,7 +133,7 @@ export async function sendEmail(message: Message): Promise<MailRoute> {
 export const SITE_URL = (process.env.NEXT_PUBLIC_BASE_URL || "https://asianrealestatesummit.com").replace(/\/$/, "")
 
 /** What an email is, for the admin's email log. */
-export type EmailKind = "invitation" | "registered" | "removed" | "reminder" | "report" | "password" | "test"
+export type EmailKind = "invitation" | "registered" | "removed" | "reminder" | "report" | "password" | "test" | "custom"
 
 /**
  * Adds what lets us know the email was seen: a tiny invisible image that the email app loads
