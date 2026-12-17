@@ -65,6 +65,7 @@ import AdminSponsorsPanel from "@/components/admin-sponsors-panel"
 import AgentQrPanel from "@/components/agent-qr-panel"
 import EmailLogPanel from "@/components/email-log-panel"
 import AdminClaudePanel from "@/components/admin-claude-panel"
+import AdminFramesPanel from "@/components/admin-frames-panel"
 import PersonDetail, { type PersonTarget } from "@/components/person-detail"
 import AdminTeamAccounts, { type TeamAccount } from "@/components/admin-team-accounts"
 import AdminOverview from "@/components/admin-overview"
@@ -100,7 +101,7 @@ const LOGO_URL = "https://filipinohomes123.s3.ap-southeast-1.amazonaws.com/ares/
 
 type Role = "admin" | "tl"
 type SettingsSection = "fee" | "slots" | "timer" | "payment" | "link" | "accounts" | "attendees"
-type Tab = "overview" | "report" | "qr" | "emails" | "pending" | "confirmed" | "remittances" | "leaders" | "assign" | "declined" | "guests" | "adminteam" | "sponsors" | "cancelled" | "claude" | "settings" | "payment" | "payadmin"
+type Tab = "overview" | "report" | "qr" | "emails" | "pending" | "confirmed" | "remittances" | "leaders" | "assign" | "declined" | "guests" | "adminteam" | "sponsors" | "cancelled" | "claude" | "frames" | "settings" | "payment" | "payadmin"
 type Row = Record<string, unknown> & { id: number }
 type Column = {
   key: string
@@ -997,7 +998,7 @@ export default function PortalDashboard({
     setTab(next)
     setQuery("")
     setExpanded(null)
-    const key = { overview: "", report: "", qr: "", emails: "", sponsors: "", cancelled: "", claude: "", pending: "registration_date", confirmed: "registration_date", remittances: "submitted_at", leaders: "created_at", declined: "declined_at", guests: "", adminteam: "", settings: "", assign: "", payment: "", payadmin: "" }[next]
+    const key = { overview: "", report: "", qr: "", emails: "", sponsors: "", cancelled: "", claude: "", frames: "", pending: "registration_date", confirmed: "registration_date", remittances: "submitted_at", leaders: "created_at", declined: "declined_at", guests: "", adminteam: "", settings: "", assign: "", payment: "", payadmin: "" }[next]
     setSort({ key, direction: "desc" })
   }
 
@@ -1022,6 +1023,7 @@ export default function PortalDashboard({
       sponsors: "",
       cancelled: "",
       claude: "",
+      frames: "",
       settings: "",
       assign: "",
       payment: "",
@@ -1113,6 +1115,7 @@ export default function PortalDashboard({
           { id: "cancelled" as Tab, label: "Cancelled", icon: Ban },
           { id: "sponsors" as Tab, label: "Sponsors", icon: Award },
           { id: "qr" as Tab, label: "Agent QR code", icon: QrCode },
+          { id: "frames" as Tab, label: "Photo frames", icon: ImageIcon },
           { id: "emails" as Tab, label: "Email log", icon: Mail },
           { id: "claude" as Tab, label: "Claude", icon: Plug },
           { id: "settings" as Tab, label: "Settings", icon: Settings },
@@ -1237,7 +1240,7 @@ export default function PortalDashboard({
   // On a phone each row is a card: these values need the card's full width.
   const wideOnCard = new Set(["agent_receipt_at", "reason", "status", "time_left", "team", "team_leader_name", "reference_no"])
 
-  const emptyText: Record<Exclude<Tab, "overview" | "report" | "qr" | "emails" | "settings" | "payment" | "payadmin" | "assign" | "guests" | "adminteam" | "sponsors" | "cancelled" | "claude">, [string, string]> = {
+  const emptyText: Record<Exclude<Tab, "overview" | "report" | "qr" | "emails" | "settings" | "payment" | "payadmin" | "assign" | "guests" | "adminteam" | "sponsors" | "cancelled" | "claude" | "frames">, [string, string]> = {
     pending: isAdmin
       ? ["No agents waiting to pay", "Agents appear here after they register, until their team leader confirms their payment."]
       : ["No one waiting for you", "Your own registration and your agents' appear here until the payment is confirmed. Check each receipt and confirm once they pay you."],
@@ -1663,6 +1666,8 @@ export default function PortalDashboard({
             <EmailLogPanel call={call} />
           ) : tab === "claude" ? (
             <AdminClaudePanel call={call} />
+          ) : tab === "frames" ? (
+            <AdminFramesPanel />
           ) : tab === "cancelled" ? (
             <AdminCancellationsPanel call={call} />
           ) : tab === "sponsors" ? (
