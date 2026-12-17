@@ -17,6 +17,7 @@ const navItems = [
   { name: "Speakers", href: "/speakers" },
   { name: "Sponsors", href: "/sponsors" },
   { name: "Gallery", href: "/gallery" },
+  { name: "Photo Frame", href: "/photo-frame" },
   { name: "Contact Us", href: "/contact-us" },
 ]
 
