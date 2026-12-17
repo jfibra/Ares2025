@@ -1,7 +1,7 @@
 "use client"
 
-import { useCallback, useEffect, useRef, useState } from "react"
-import { Download, ImageIcon, ImagePlus, Move, RotateCcw, Trash2 } from "lucide-react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { Download, ImageIcon, ImagePlus, Minus, Move, Plus, RotateCcw, Trash2 } from "lucide-react"
 
 // Admin: the three "I'm a delegate" photo frames for ARES 2027. Put a photo in to see how each
 // looks, move and zoom it, and download the result or the empty frame.
@@ -27,17 +27,38 @@ const FRAMES: Frame[] = [
 
 type Placement = { x: number; y: number; zoom: number }
 const CENTRED: Placement = { x: 0, y: 0, zoom: 1 }
-const MAX_ZOOM = 3
+// Zoom 1 is the photo just filling the window. It can go far smaller (the whole photo, with
+// room around it) and far larger (a close-up of one face in a group).
+const MIN_ZOOM = 0.2
+const MAX_ZOOM = 6
+const clampZoom = (zoom: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom))
+// The slider moves evenly between small and large: its middle is zoom 1.
+const toSlider = (zoom: number) => (zoom < 1 ? Math.log(zoom) / -Math.log(MIN_ZOOM) : Math.log(zoom) / Math.log(MAX_ZOOM))
+const fromSlider = (value: number) => (value < 0 ? Math.exp(value * -Math.log(MIN_ZOOM)) : Math.exp(value * Math.log(MAX_ZOOM)))
 
-/** How far the photo may be moved before an edge of it would show inside the window. */
+/**
+ * How far the photo may be moved: anywhere, as long as a strip of it stays inside the window,
+ * so it can never be lost out of sight.
+ */
 function limits(frame: Frame, photo: HTMLImageElement, zoom: number) {
   const scale = Math.max(frame.window.w / photo.naturalWidth, frame.window.h / photo.naturalHeight) * zoom
-  return { scale, x: (photo.naturalWidth * scale - frame.window.w) / 2, y: (photo.naturalHeight * scale - frame.window.h) / 2 }
+  const keep = 60
+  return { scale, x: Math.max(0, (photo.naturalWidth * scale + frame.window.w) / 2 - keep), y: Math.max(0, (photo.naturalHeight * scale + frame.window.h) / 2 - keep) }
 }
 const clamp = (value: number, limit: number) => Math.min(limit, Math.max(-limit, value))
 
+/** A tiny copy of the photo. Stretched back up it is a soft blur, used behind a photo that does not fill the window. */
+function blurOf(photo: HTMLImageElement) {
+  const small = document.createElement("canvas")
+  const longest = Math.max(photo.naturalWidth, photo.naturalHeight)
+  small.width = Math.max(1, Math.round((photo.naturalWidth / longest) * 28))
+  small.height = Math.max(1, Math.round((photo.naturalHeight / longest) * 28))
+  small.getContext("2d")?.drawImage(photo, 0, 0, small.width, small.height)
+  return small
+}
+
 /** Draws the photo (or a stand-in for one) and the frame over it, on a square of `size`. */
-function draw(canvas: HTMLCanvasElement, size: number, frame: Frame, overlay: HTMLImageElement | null, photo: HTMLImageElement | null, placement: Placement) {
+function draw(canvas: HTMLCanvasElement, size: number, frame: Frame, overlay: HTMLImageElement | null, photo: HTMLImageElement | null, blur: HTMLCanvasElement | null, placement: Placement) {
   const context = canvas.getContext("2d")
   if (!context) return
   if (canvas.width !== size) canvas.width = canvas.height = size
@@ -50,6 +71,19 @@ function draw(canvas: HTMLCanvasElement, size: number, frame: Frame, overlay: HT
     const width = photo.naturalWidth * scale
     const height = photo.naturalHeight * scale
     context.imageSmoothingQuality = "high"
+    // Behind the photo: the same photo, blurred and darkened, filling the window. It only shows
+    // where the photo has been made smaller or moved aside.
+    if (blur) {
+      const cover = Math.max(w / blur.width, h / blur.height) * 1.15
+      context.save()
+      context.beginPath()
+      context.rect(cx - w / 2, cy - h / 2, w, h)
+      context.clip()
+      context.drawImage(blur, cx - (blur.width * cover) / 2, cy - (blur.height * cover) / 2, blur.width * cover, blur.height * cover)
+      context.fillStyle = "rgba(26, 13, 61, 0.5)"
+      context.fillRect(cx - w / 2, cy - h / 2, w, h)
+      context.restore()
+    }
     context.drawImage(photo, cx + clamp(placement.x, x) - width / 2, cy + clamp(placement.y, y) - height / 2, width, height)
   } else {
     // No photo yet: a soft backdrop and the outline of a person, so the frame can be judged.
@@ -84,34 +118,73 @@ function useImage(src: string | null) {
   return image
 }
 
-function FrameCard({ frame, photo }: { frame: Frame; photo: HTMLImageElement | null }) {
+function FrameCard({ frame, photo, blur }: { frame: Frame; photo: HTMLImageElement | null; blur: HTMLCanvasElement | null }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const overlay = useImage(frame.src)
   const [placement, setPlacement] = useState<Placement>(CENTRED)
   const [saving, setSaving] = useState(false)
-  const drag = useRef<{ id: number; x: number; y: number; from: Placement } | null>(null)
+  // The fingers (or the mouse) on the photo now, and where the photo was when the last one landed.
+  const pointers = useRef(new Map<number, { x: number; y: number }>())
+  const gesture = useRef<{ x: number; y: number; spread: number; from: Placement } | null>(null)
+  const current = useRef(placement)
+  current.current = placement
 
   // A new photo starts centred.
   useEffect(() => setPlacement(CENTRED), [photo])
   useEffect(() => {
-    if (canvas.current) draw(canvas.current, SIZE, frame, overlay, photo, placement)
-  }, [frame, overlay, photo, placement])
+    if (canvas.current) draw(canvas.current, SIZE, frame, overlay, photo, blur, placement)
+  }, [frame, overlay, photo, blur, placement])
 
   const moveTo = useCallback(
     (next: Placement) => {
       if (!photo) return
-      const limit = limits(frame, photo, next.zoom)
-      setPlacement({ zoom: next.zoom, x: clamp(next.x, limit.x), y: clamp(next.y, limit.y) })
+      const zoom = clampZoom(next.zoom)
+      const limit = limits(frame, photo, zoom)
+      setPlacement({ zoom, x: clamp(next.x, limit.x), y: clamp(next.y, limit.y) })
     },
     [frame, photo],
   )
+  /** Zooms about the middle of the window: what is in the middle stays in the middle. */
+  const zoomTo = useCallback(
+    (zoom: number) => {
+      const from = current.current
+      const to = clampZoom(zoom)
+      moveTo({ zoom: to, x: (from.x * to) / from.zoom, y: (from.y * to) / from.zoom })
+    },
+    [moveTo],
+  )
+
+  /** Where the fingers are, taken together: their middle, and how far apart two of them are. */
+  const touch = () => {
+    const points = [...pointers.current.values()]
+    const x = points.reduce((sum, point) => sum + point.x, 0) / points.length
+    const y = points.reduce((sum, point) => sum + point.y, 0) / points.length
+    const spread = points.length > 1 ? Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y) : 0
+    return { x, y, spread }
+  }
+  const restart = () => {
+    gesture.current = pointers.current.size ? { ...touch(), from: current.current } : null
+  }
+
+  // Pinching on a trackpad, or the wheel with Ctrl or Cmd held, zooms. A plain wheel still scrolls the page.
+  useEffect(() => {
+    const element = canvas.current
+    if (!element || !photo) return
+    const onWheel = (event: WheelEvent) => {
+      if (!event.ctrlKey && !event.metaKey) return
+      event.preventDefault()
+      zoomTo(current.current.zoom * Math.exp(-event.deltaY * 0.01))
+    }
+    element.addEventListener("wheel", onWheel, { passive: false })
+    return () => element.removeEventListener("wheel", onWheel)
+  }, [photo, zoomTo])
 
   const download = async () => {
     if (!photo || !overlay) return
     setSaving(true)
     try {
       const sheet = document.createElement("canvas")
-      draw(sheet, EXPORT_SIZE, frame, overlay, photo, placement)
+      draw(sheet, EXPORT_SIZE, frame, overlay, photo, blur, placement)
       const blob = await new Promise<Blob | null>((resolve) => sheet.toBlob(resolve, "image/jpeg", 0.93))
       if (!blob) return
       const link = document.createElement("a")
@@ -125,6 +198,7 @@ function FrameCard({ frame, photo }: { frame: Frame; photo: HTMLImageElement | n
   }
 
   const moved = placement.x !== 0 || placement.y !== 0 || placement.zoom !== 1
+  const tool = "shrink-0 rounded-lg border border-[#e3d3a8] bg-white p-2 text-[#4a3413] hover:border-[#c9972f] disabled:opacity-40"
   const plain = "inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-[#e3d3a8] bg-white px-3 text-sm font-semibold text-[#4a3413] transition-colors hover:border-[#c9972f] disabled:opacity-50"
 
   return (
@@ -140,17 +214,29 @@ function FrameCard({ frame, photo }: { frame: Frame; photo: HTMLImageElement | n
           onPointerDown={(event) => {
             if (!photo) return
             event.currentTarget.setPointerCapture(event.pointerId)
-            drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, from: placement }
+            pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
+            restart()
           }}
           onPointerMove={(event) => {
-            const start = drag.current
-            if (!start || start.id !== event.pointerId) return
+            const start = gesture.current
+            if (!start || !pointers.current.has(event.pointerId)) return
+            pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
+            const now = touch()
             // The picture is shown smaller than it is drawn, so a finger's move is scaled up.
             const unit = SIZE / event.currentTarget.getBoundingClientRect().width
-            moveTo({ zoom: start.from.zoom, x: start.from.x + (event.clientX - start.x) * unit, y: start.from.y + (event.clientY - start.y) * unit })
+            // Two fingers moving apart or together zoom; the photo also follows their middle.
+            const zoom = start.spread > 0 && now.spread > 0 ? clampZoom((start.from.zoom * now.spread) / start.spread) : start.from.zoom
+            const grown = zoom / start.from.zoom
+            moveTo({ zoom, x: start.from.x * grown + (now.x - start.x) * unit, y: start.from.y * grown + (now.y - start.y) * unit })
           }}
-          onPointerUp={() => (drag.current = null)}
-          onPointerCancel={() => (drag.current = null)}
+          onPointerUp={(event) => {
+            pointers.current.delete(event.pointerId)
+            restart()
+          }}
+          onPointerCancel={(event) => {
+            pointers.current.delete(event.pointerId)
+            restart()
+          }}
         />
         {!overlay ? <p className="absolute inset-0 flex items-center justify-center text-sm text-[#c9bfe0]">Loading the frame…</p> : null}
       </div>
@@ -170,21 +256,29 @@ function FrameCard({ frame, photo }: { frame: Frame; photo: HTMLImageElement | n
                 Zoom
               </label>
               <span className="inline-flex items-center gap-1">
-                <Move size={12} /> Drag the photo to move it
+                <Move size={12} /> Drag to move, pinch to zoom
               </span>
             </div>
-            <div className="mt-1 flex items-center gap-2">
+            <div className="mt-1 flex items-center gap-1.5">
+              <button type="button" onClick={() => zoomTo(placement.zoom / 1.15)} disabled={placement.zoom <= MIN_ZOOM} aria-label="Make the photo smaller" title="Smaller" className={tool}>
+                <Minus size={14} />
+              </button>
               <input
                 id={`zoom-${frame.id}`}
                 type="range"
-                min={1}
-                max={MAX_ZOOM}
-                step={0.01}
-                value={placement.zoom}
-                onChange={(event) => moveTo({ ...placement, zoom: Number(event.target.value) })}
+                min={-1}
+                max={1}
+                step={0.005}
+                value={toSlider(placement.zoom)}
+                onChange={(event) => zoomTo(fromSlider(Number(event.target.value)))}
+                aria-valuetext={`${Math.round(placement.zoom * 100)}%`}
                 className="h-2 min-w-0 flex-1 cursor-pointer accent-[#2a1458]"
               />
-              <button type="button" onClick={() => setPlacement(CENTRED)} disabled={!moved} aria-label="Put the photo back in the middle" title="Back to the middle" className="rounded-lg border border-[#e3d3a8] bg-white p-2 text-[#4a3413] hover:border-[#c9972f] disabled:opacity-40">
+              <button type="button" onClick={() => zoomTo(placement.zoom * 1.15)} disabled={placement.zoom >= MAX_ZOOM} aria-label="Make the photo larger" title="Larger" className={tool}>
+                <Plus size={14} />
+              </button>
+              <span className="w-11 text-right text-xs tabular-nums text-[#5c4a2a]">{Math.round(placement.zoom * 100)}%</span>
+              <button type="button" onClick={() => setPlacement(CENTRED)} disabled={!moved} aria-label="Put the photo back as it was" title="Back to how it started" className={tool}>
                 <RotateCcw size={14} />
               </button>
             </div>
@@ -213,6 +307,7 @@ export default function AdminFramesPanel() {
   const [photoUrl, setPhotoUrl] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const photo = useImage(photoUrl)
+  const blur = useMemo(() => (photo ? blurOf(photo) : null), [photo])
   const picker = useRef<HTMLInputElement>(null)
 
   // The photo stays in this browser: it is never sent to the site.
@@ -242,7 +337,7 @@ export default function AdminFramesPanel() {
           </h2>
           <p className="mt-3 leading-relaxed text-[#5c4a2a]">
             Three frames for ARES 2027 that a delegate can put their photo in and share. Add a photo to try them: it is shown in all
-            three, and you can move and zoom it in each. Only the admin sees this page for now. The photo stays on this device.
+            three, and in each you can drag it anywhere and zoom it far in or out. Only the admin sees this page for now. The photo stays on this device.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -273,7 +368,7 @@ export default function AdminFramesPanel() {
         }}
       >
         {FRAMES.map((frame) => (
-          <FrameCard key={frame.id} frame={frame} photo={photo} />
+          <FrameCard key={frame.id} frame={frame} photo={photo} blur={blur} />
         ))}
       </div>
 
