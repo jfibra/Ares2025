@@ -1,4 +1,7 @@
-// The limits for an email the admin writes by hand. Safe to import in the browser.
+import { aresEmail, emailParagraph, escapeHtml } from "@/lib/email-layout"
+
+// An email the admin writes by hand: its limits, and how it is built. Safe to import in the browser,
+// where the same builder draws the preview, so the preview is exactly what is sent.
 
 export const MAX_RECIPIENTS = 20
 export const MAX_SUBJECT = 200
@@ -33,4 +36,18 @@ export function customEmailProblem(to: string[], subject: string, message: strin
   if (files.some((file) => file.size === 0)) return "One of the files is empty."
   if (files.reduce((sum, file) => sum + file.size, 0) > MAX_ATTACHMENT_BYTES) return `The files together are larger than ${fileSize(MAX_ATTACHMENT_BYTES)}.`
   return null
+}
+
+/** Web addresses in the message become links. `escaped` is already safe HTML text. */
+const linkify = (escaped: string) =>
+  escaped.replace(/https?:\/\/[^\s<]+/g, (found) => {
+    const url = found.replace(/(&quot;|&#39;|[.,!?;:)])+$/, "")
+    return `<a href="${url}" style="color:#2a1458;font-weight:bold;">${url}</a>${found.slice(url.length)}`
+  })
+
+export function customEmail(subject: string, message: string) {
+  const text = message.replace(/\r\n/g, "\n").trim()
+  const paragraphs = text.split(/\n{2,}/).map((block) => emailParagraph(linkify(escapeHtml(block)).replace(/\n/g, "<br>")))
+  const html = aresEmail({ thai: "", title: subject, preview: text.replace(/\s+/g, " ").slice(0, 140), body: paragraphs.join("") })
+  return { subject, text, html }
 }

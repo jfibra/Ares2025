@@ -1,8 +1,8 @@
 "use client"
 
-import { useRef, useState } from "react"
-import { CircleCheck, Paperclip, Send, TriangleAlert, X } from "lucide-react"
-import { MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES, MAX_MESSAGE, MAX_RECIPIENTS, MAX_SUBJECT, customEmailProblem, fileSize, parseRecipients } from "@/lib/custom-email-rules"
+import { useMemo, useRef, useState } from "react"
+import { CircleCheck, Eye, EyeOff, Paperclip, Send, TriangleAlert, X } from "lucide-react"
+import { MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES, MAX_MESSAGE, MAX_RECIPIENTS, MAX_SUBJECT, customEmail, customEmailProblem, fileSize, parseRecipients } from "@/lib/custom-email-rules"
 
 // Admin: write an email by hand and send it, with files attached, to one or more addresses.
 
@@ -21,10 +21,16 @@ export default function EmailCompose({ call, onClose, onSent }: { call: Call; on
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [result, setResult] = useState<Result | null>(null)
+  const [previewing, setPreviewing] = useState(false)
   const picker = useRef<HTMLInputElement>(null)
 
   const recipients = parseRecipients(to)
   const attached = files.reduce((sum, file) => sum + file.size, 0)
+  // Built by the same code that sends the email. Links are shown but do not open from the preview.
+  const preview = useMemo(
+    () => (previewing ? customEmail(subject.trim() || "Your subject", message.trim() || "Your message will appear here.").html.replace("<head>", '<head><base target="_blank">') : ""),
+    [previewing, subject, message],
+  )
 
   const addFiles = (picked: FileList | null) => {
     if (!picked?.length) return
@@ -163,6 +169,36 @@ export default function EmailCompose({ call, onClose, onSent }: { call: Call; on
         </div>
       </div>
 
+      {previewing ? (
+        <div className="mt-5 overflow-hidden rounded-2xl border border-[#e3d3a8] bg-white">
+          <div className="border-b border-[#eadfc0] px-4 py-3 text-sm text-[#5c4a2a]">
+            <p className="text-xs font-semibold uppercase tracking-wider text-[#8a7a58]">Preview: what the person receives</p>
+            <p className="mt-1.5 break-words">
+              <span className="text-[#7a6a4a]">Subject:</span> <strong className="text-[#2a1458]">{subject.trim() || "Your subject"}</strong>
+            </p>
+            <p className="break-all">
+              <span className="text-[#7a6a4a]">To:</span> {recipients.length ? recipients[0] : "the person's address"}
+              {recipients.length > 1 ? ` (and ${recipients.length - 1} more, each in their own email)` : ""}
+            </p>
+          </div>
+          <iframe title="Email preview" sandbox="" srcDoc={preview} className="block h-[34rem] w-full bg-[#fbf5e6]" />
+          {files.length ? (
+            <div className="border-t border-[#eadfc0] px-4 py-3">
+              <p className="text-xs font-semibold uppercase tracking-wider text-[#8a7a58]">Attached files</p>
+              <ul className="mt-1.5 flex flex-wrap gap-2">
+                {files.map((file) => (
+                  <li key={`${file.name}-${file.size}`} className="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-[#e3d3a8] bg-[#fdf8ea] px-2.5 py-1 text-xs text-[#2a1458]">
+                    <Paperclip size={12} className="shrink-0 text-[#b8862b]" />
+                    <span className="truncate font-semibold">{file.name}</span>
+                    <span className="shrink-0 text-[#7a6a4a]">{fileSize(file.size)}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
       {error ? (
         <p role="alert" className="mt-4 flex items-start gap-2 rounded-xl border border-[#b3261e]/25 bg-[#b3261e]/5 px-4 py-3 text-sm font-medium text-[#9a1c15]">
           <TriangleAlert size={16} className="mt-0.5 shrink-0" /> {error}
@@ -196,6 +232,14 @@ export default function EmailCompose({ call, onClose, onSent }: { call: Call; on
       <div className="mt-5 flex flex-wrap justify-end gap-2">
         <button type="button" onClick={onClose} disabled={sending} className="h-11 rounded-xl border border-[#e3d3a8] bg-white px-5 text-sm font-semibold text-[#4a3413] hover:border-[#c9972f] disabled:opacity-50">
           Close
+        </button>
+        <button
+          type="button"
+          onClick={() => setPreviewing((shown) => !shown)}
+          aria-pressed={previewing}
+          className="inline-flex h-11 items-center gap-2 rounded-xl border border-[#c9972f] bg-white px-5 text-sm font-bold text-[#2a1458] hover:bg-[#fdf3d7]"
+        >
+          {previewing ? <EyeOff size={16} /> : <Eye size={16} />} {previewing ? "Hide preview" : "Preview"}
         </button>
         <button type="submit" disabled={sending} className="inline-flex h-11 items-center gap-2 rounded-xl bg-[#2a1458] px-6 text-sm font-bold text-[#fbe7a1] transition-colors hover:bg-[#3a1d78] disabled:opacity-60">
           <Send size={16} /> {sending ? "Sending…" : recipients.length > 1 ? `Send to ${recipients.length} people` : "Send email"}
