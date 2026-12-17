@@ -22,9 +22,9 @@ type Frame = {
   window: { cx: number; cy: number; w: number; h: number }
 }
 const FRAMES: Frame[] = [
-  { id: 1, name: "Royal circle", about: "The photo in a gold ring, with a ribbon across it.", src: "/frames/delegate-frame-1.png", window: { cx: 540, cy: 468, w: 640, h: 640 } },
-  { id: 2, name: "Temple arch", about: "The photo under a pointed Thai arch.", src: "/frames/delegate-frame-2.png", window: { cx: 540, cy: 443, w: 744, h: 698 } },
-  { id: 3, name: "Modern", about: "The photo fills the whole square.", src: "/frames/delegate-frame-3.png", window: { cx: 540, cy: 540, w: 1080, h: 1080 } },
+  { id: 1, name: "Royal circle", about: "The photo in a gold ring, with a ribbon across it.", src: "/frames/delegate-frame-1.png?v=3", window: { cx: 540, cy: 468, w: 640, h: 640 } },
+  { id: 2, name: "Temple arch", about: "The photo under a pointed Thai arch.", src: "/frames/delegate-frame-2.png?v=3", window: { cx: 540, cy: 443, w: 744, h: 698 } },
+  { id: 3, name: "Modern", about: "The photo fills the whole square.", src: "/frames/delegate-frame-3.png?v=3", window: { cx: 540, cy: 540, w: 1080, h: 1080 } },
 ]
 
 /** What goes in the frame: the photo as it is, or the person cut out of it. */

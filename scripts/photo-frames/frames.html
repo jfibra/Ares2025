@@ -42,6 +42,32 @@
     <!-- A small Thai flame-like ornament (kanok), pointing up. -->
     <path id="flame" d="M0 -34 C10 -18 20 -10 20 4 C20 16 11 24 0 34 C-11 24 -20 16 -20 4 C-20 -10 -10 -18 0 -34 Z M0 -16 C5 -8 9 -3 9 4 C9 10 5 14 0 19 C-5 14 -9 10 -9 4 C-9 -3 -5 -8 0 -16 Z" fill-rule="evenodd"/>
     <path id="star" d="M0 -12 L3.2 -3.2 L12 0 L3.2 3.2 L0 12 L-3.2 3.2 L-12 0 L-3.2 -3.2 Z"/>
+    <!-- The colour laid over the Bangkok photo: the sunset shows at the top, deep purple at the foot. -->
+    <linearGradient id="dusk" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2a1458" stop-opacity=".62"/><stop offset=".14" stop-color="#3a1466" stop-opacity=".34"/><stop offset=".5" stop-color="#2a1458" stop-opacity=".5"/><stop offset=".7" stop-color="#1f0f47" stop-opacity=".9"/><stop offset="1" stop-color="#170a36" stop-opacity=".97"/>
+    </linearGradient>
+    <linearGradient id="duskWarm" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3a0d2a" stop-opacity=".62"/><stop offset=".14" stop-color="#5a1238" stop-opacity=".36"/><stop offset=".5" stop-color="#3a1048" stop-opacity=".5"/><stop offset=".74" stop-color="#22104c" stop-opacity=".92"/><stop offset="1" stop-color="#170a36" stop-opacity=".97"/>
+    </linearGradient>
+    <linearGradient id="panelShade" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2a1458" stop-opacity=".55"/><stop offset=".5" stop-color="#22104c" stop-opacity=".72"/><stop offset=".72" stop-color="#170a36" stop-opacity=".93"/><stop offset="1" stop-color="#170a36" stop-opacity=".97"/>
+    </linearGradient>
+    <clipPath id="clip1"><path clip-rule="evenodd" d="M0 0H1080V1080H0Z M540 150a318 318 0 1 0 0 636a318 318 0 1 0 0-636Z"/></clipPath>
+    <clipPath id="clip2"><path clip-rule="evenodd" d="M0 0H1080V1080H0Z M170 790V392C170 262 398 236 540 96C682 236 910 262 910 392V790Z"/></clipPath>
+    <clipPath id="clip3"><path d="M0 852L1080 756V1080H0Z"/></clipPath>
+    <!-- A Thai ceremonial elephant, facing right, 220 x 150 with its feet at y = 136. -->
+    <g id="elephant">
+      <path d="M20 56 C12 66 10 80 13 92" fill="none" stroke="url(#goldV)" stroke-width="4" stroke-linecap="round"/>
+      <path d="M48 96 H70 V136 H48 Z M124 92 H148 V136 H124 Z" fill="#8a6417"/>
+      <path fill="url(#goldV)" d="M18 54 C26 24 76 14 112 24 C122 8 152 4 164 22 C174 36 175 54 173 70 C172 90 168 104 176 112 C182 118 190 115 189 105 C196 120 184 132 170 124 C156 116 159 96 157 82 C153 88 146 91 140 92 L140 136 L116 136 L116 104 C100 110 78 110 64 104 L64 136 L40 136 L40 100 C26 90 16 72 18 54 Z"/>
+      <path d="M159 78 C164 88 172 92 180 90 C174 96 162 94 156 84 Z" fill="#fff8e1"/>
+      <path d="M112 26 C98 30 96 58 110 70 C120 78 134 72 136 58 C138 42 128 26 112 26 Z" fill="#2a1458" fill-opacity=".28" stroke="#2a1458" stroke-opacity=".6" stroke-width="1.6"/>
+      <circle cx="155" cy="38" r="2.6" fill="#2a1458"/>
+      <path d="M50 27 C66 21 86 20 100 23 L100 66 L92 74 L84 66 L76 74 L68 66 L60 74 L50 66 Z" fill="#7a1f4d" stroke="#2a1458" stroke-opacity=".5" stroke-width="1.2"/>
+      <path d="M56 34 H94 M56 58 H94" stroke="#fbe7a1" stroke-width="2"/>
+      <path d="M75 38 L83 46 L75 54 L67 46 Z" fill="#fbe7a1"/>
+      <path d="M140 10 C150 6 158 10 164 20 L158 24 C154 16 148 14 142 16 Z" fill="#7a1f4d"/>
+    </g>
     <!-- The small "Organized by:" label above the logos, on a gold line, centred on x = 0. -->
     <g id="by">
       <rect x="-400" y="-1" width="278" height="1.5" fill="url(#gold)" opacity=".7"/>
@@ -63,7 +89,11 @@
 
 <!-- 1. Royal circle: the photo in a gold ring, a ribbon across its foot. Photo window: circle at (540, 468), radius 318. -->
 <svg id="f1" viewBox="0 0 1080 1080" xmlns="http://www.w3.org/2000/svg">
-  <path fill="url(#purple)" fill-rule="evenodd" d="M0 0H1080V1080H0Z M540 150a318 318 0 1 0 0 636a318 318 0 1 0 0-636Z"/>
+  <g clip-path="url(#clip1)">
+    <rect width="1080" height="1080" fill="#1f0f47"/>
+    <image href="bangkok-palace.jpg" x="-270" y="0" width="1621" height="1080" preserveAspectRatio="none"/>
+    <rect width="1080" height="1080" fill="url(#dusk)"/>
+  </g>
   <path fill="url(#lattice)" opacity=".1" fill-rule="evenodd" d="M0 0H1080V1080H0Z M540 126a342 342 0 1 0 0 684a342 342 0 1 0 0-684Z"/>
   <rect x="0" y="0" width="1080" height="12" fill="url(#gold)"/>
   <rect x="0" y="1068" width="1080" height="12" fill="url(#gold)"/>
@@ -85,6 +115,11 @@
     <rect x="144" y="712" width="792" height="80" rx="5" fill="none" stroke="#2a1458" stroke-opacity=".45" stroke-width="2"/>
   </g>
   <text x="540" y="775" text-anchor="middle" class="heavy" font-size="64" fill="#2a1458" letter-spacing="7">I’M A DELEGATE</text>
+  <!-- elephants, one each side of the ring, standing on the ribbon -->
+  <g filter="url(#soft)">
+    <use href="#elephant" transform="translate(38 593) scale(.8)"/>
+    <use href="#elephant" transform="translate(1042 593) scale(-.8 .8)"/>
+  </g>
   <!-- line under the ribbon -->
   <g fill="#f3d27a"><use href="#star" x="262" y="869"/><use href="#star" x="818" y="869"/></g>
   <text x="540" y="879" text-anchor="middle" class="bold" font-size="29" fill="#fbe7a1" letter-spacing="9">BANGKOK · THAILAND</text>
@@ -94,7 +129,11 @@
 
 <!-- 2. Temple arch: the photo under a pointed Thai arch. Photo window: x 170 to 910, y 96 to 790. -->
 <svg id="f2" viewBox="0 0 1080 1080" xmlns="http://www.w3.org/2000/svg">
-  <path fill="url(#maroon)" fill-rule="evenodd" d="M0 0H1080V1080H0Z M170 790V392C170 262 398 236 540 96C682 236 910 262 910 392V790Z"/>
+  <g clip-path="url(#clip2)">
+    <rect width="1080" height="1080" fill="#1f0f47"/>
+    <image href="bangkok-palace.jpg" x="-270" y="0" width="1621" height="1080" preserveAspectRatio="none"/>
+    <rect width="1080" height="1080" fill="url(#duskWarm)"/>
+  </g>
   <path fill="url(#lattice)" opacity=".09" fill-rule="evenodd" d="M0 0H1080V1080H0Z M150 808V392C150 240 392 222 540 66C688 222 930 240 930 392V808Z"/>
   <rect x="0" y="0" width="1080" height="12" fill="url(#gold)"/>
   <rect x="0" y="1068" width="1080" height="12" fill="url(#gold)"/>
@@ -111,7 +150,12 @@
   <image href="logos/ares.png" x="34" y="40" width="262" height="66"/>
   <text x="1046" y="104" text-anchor="end" class="heavy" font-size="78" fill="url(#goldV)" letter-spacing="1">2027</text>
   <!-- base -->
-  <rect x="120" y="800" width="840" height="14" rx="4" fill="url(#gold)" filter="url(#soft)"/>
+  <text x="1044" y="132" text-anchor="end" class="bold" font-size="15" fill="#fbe7a1" letter-spacing="3.5">BANGKOK · THAILAND</text>
+  <rect x="24" y="800" width="1032" height="14" rx="4" fill="url(#gold)" filter="url(#soft)"/>
+  <g filter="url(#soft)">
+    <use href="#elephant" transform="translate(20 718) scale(.6)"/>
+    <use href="#elephant" transform="translate(1060 718) scale(-.6 .6)"/>
+  </g>
   <rect x="150" y="820" width="780" height="5" rx="2.5" fill="url(#gold)" opacity=".75"/>
   <g filter="url(#textShadow)">
     <text x="232" y="922" text-anchor="middle" class="script" font-size="84" fill="url(#goldV)">I’m a</text>
@@ -137,7 +181,12 @@
     <path d="M0 838L1080 742V1080H0Z" fill="url(#gold)"/>
     <path d="M0 852L1080 756V1080H0Z" fill="url(#purple)"/>
   </g>
+  <g clip-path="url(#clip3)">
+    <image href="bangkok-palace.jpg" x="-110" y="610" width="1300" height="866" preserveAspectRatio="none"/>
+    <rect y="740" width="1080" height="340" fill="url(#panelShade)"/>
+  </g>
   <path d="M0 852L1080 756V1080H0Z" fill="url(#lattice)" opacity=".08"/>
+  <use href="#elephant" transform="translate(1038 800) scale(-.62 .62)" filter="url(#soft)"/>
   <path d="M0 866L1080 770" stroke="#f3d27a" stroke-opacity=".5" stroke-width="2" fill="none"/>
   <g transform="rotate(-5.08 60 900)" filter="url(#textShadow)">
     <text x="52" y="948" class="script" font-size="72" fill="url(#goldV)">I’m a</text>
