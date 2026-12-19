@@ -1,7 +1,7 @@
 import { listCancellations } from "@/lib/cancellation-store"
 import { sendConfirmationEmailTo } from "@/lib/confirmation-email"
 import { sendCustomEmail } from "@/lib/custom-email"
-import { customEmailProblem, parseRecipients } from "@/lib/custom-email-rules"
+import { SIGNERS, customEmailProblem, isSignerId, parseRecipients } from "@/lib/custom-email-rules"
 import { dailyStats } from "@/lib/daily-report"
 import { loadEmailLog } from "@/lib/email-log"
 import { loadDashboardData } from "@/lib/payments"
@@ -327,6 +327,11 @@ export const MCP_TOOLS: Tool[] = [
         to: { type: "array", items: { type: "string" }, description: "The email addresses." },
         subject: { type: "string" },
         message: { type: "string" },
+        signed_by: {
+          type: "string",
+          enum: SIGNERS.map((signer) => signer.id),
+          description: `Who signs the email at the bottom: ${SIGNERS.map((signer) => `"${signer.id}" (${signer.label}${signer.role ? `, ${signer.role}` : ""})`).join(", ")}. "team" when left out.`,
+        },
         attachments: {
           type: "array",
           description: "Optional files, at most 5 and 4 MB together.",
@@ -345,6 +350,8 @@ export const MCP_TOOLS: Tool[] = [
       const to = parseRecipients(Array.isArray(args.to) ? args.to.filter((item) => typeof item === "string").join(",") : (text(args, "to") ?? ""))
       const subject = (text(args, "subject") ?? "").replace(/\s+/g, " ")
       const message = text(args, "message") ?? ""
+      const signedBy = text(args, "signed_by") || "team"
+      if (!isSignerId(signedBy)) throw new ToolInputError(`"signed_by" must be one of: ${SIGNERS.map((signer) => signer.id).join(", ")}.`)
       const given = Array.isArray(args.attachments) ? (args.attachments as Args[]) : []
       const attachments = given.map((item) => {
         const filename = typeof item?.filename === "string" ? item.filename.replace(/[\\/\r\n]/g, "_").slice(0, 150) : ""
@@ -354,8 +361,8 @@ export const MCP_TOOLS: Tool[] = [
       })
       const problem = customEmailProblem(to, subject, message, attachments.map((file) => ({ name: file.filename, size: file.content.length })))
       if (problem) throw new ToolInputError(problem)
-      const result = await sendCustomEmail(to, subject, message, attachments)
-      return { sent_to: result.sent, not_sent: result.failed, attachments: attachments.map((file) => file.filename) }
+      const result = await sendCustomEmail(to, subject, message, attachments, signedBy)
+      return { sent_to: result.sent, not_sent: result.failed, signed_by: signedBy, attachments: attachments.map((file) => file.filename) }
     },
   },
   {

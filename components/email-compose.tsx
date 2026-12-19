@@ -9,6 +9,8 @@ import {
   MAX_MESSAGE,
   MAX_RECIPIENTS,
   MAX_SUBJECT,
+  SIGNERS,
+  type SignerId,
   customEmail,
   customEmailProblem,
   fileSize,
@@ -71,6 +73,7 @@ export default function EmailCompose({ call, onClose, onSent }: { call: Call; on
   const [draft, setDraft] = useState("")
   const [subject, setSubject] = useState("")
   const [message, setMessage] = useState("")
+  const [signedBy, setSignedBy] = useState<SignerId>("team")
   const [files, setFiles] = useState<File[]>([])
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -91,8 +94,8 @@ export default function EmailCompose({ call, onClose, onSent }: { call: Call; on
   const shownSubject = useDeferredValue(subject)
   const shownMessage = useDeferredValue(message)
   const html = useMemo(
-    () => customEmail(shownSubject.trim() || "Your subject", shownMessage.trim() || "Your message will appear here as you write it.").html.replace("<head>", '<head><base target="_blank">'),
-    [shownSubject, shownMessage],
+    () => customEmail(shownSubject.trim() || "Your subject", shownMessage.trim() || "Your message will appear here as you write it.", signedBy).html.replace("<head>", '<head><base target="_blank">'),
+    [shownSubject, shownMessage, signedBy],
   )
 
   // The message box grows with what is written in it.
@@ -136,6 +139,7 @@ export default function EmailCompose({ call, onClose, onSent }: { call: Call; on
       form.set("to", everyone.join(","))
       form.set("subject", subject.trim())
       form.set("message", message.trim())
+      form.set("signedBy", signedBy)
       for (const file of files) form.append("files", file)
       const sent = await call("/api/admin/email-log", { method: "POST", body: form })
       if (!sent) return
@@ -311,8 +315,27 @@ export default function EmailCompose({ call, onClose, onSent }: { call: Call; on
                 placeholder={"Hi,\n\nWrite your message here.\n\nLeave an empty line to start a new paragraph."}
                 className={`${field} mt-1.5 resize-none py-3 leading-relaxed`}
               />
-              <p className="mt-1.5 text-xs text-[#7a6a4a]">Web addresses become links. The email already ends with &ldquo;Thank you, the ARES 2027 Team&rdquo;.</p>
+              <p className="mt-1.5 text-xs text-[#7a6a4a]">Web addresses become links. The email already ends with the name you choose below.</p>
             </div>
+
+            <fieldset disabled={sending} className="min-w-0 disabled:opacity-60">
+              <legend className={label}>Signed by</legend>
+              <div className="mt-1.5 grid gap-2 sm:grid-cols-3">
+                {SIGNERS.map((signer) => (
+                  <label
+                    key={signer.id}
+                    className={`flex cursor-pointer items-start gap-2.5 rounded-xl border px-3 py-2.5 text-sm transition-colors focus-within:ring-2 focus-within:ring-[#f3d27a]/50 ${signedBy === signer.id ? "border-[#2a1458] bg-[#f3ecff]" : "border-[#e3d3a8] bg-white hover:border-[#c9972f]"}`}
+                  >
+                    <input type="radio" name="compose-signed-by" value={signer.id} checked={signedBy === signer.id} onChange={() => setSignedBy(signer.id)} className="mt-0.5 h-4 w-4 shrink-0 accent-[#2a1458]" />
+                    <span className="min-w-0">
+                      <span className="block font-bold leading-snug text-[#2a1458]">{signer.label}</span>
+                      {signer.role ? <span className="mt-0.5 block text-xs leading-snug text-[#7a6a4a]">{signer.role}</span> : null}
+                    </span>
+                  </label>
+                ))}
+              </div>
+              <p className="mt-1.5 text-xs text-[#7a6a4a]">The name at the bottom of the email. It is still sent from the site&apos;s address, as ARES 2027.</p>
+            </fieldset>
 
             <div>
               <div className="flex items-baseline justify-between gap-3">

@@ -10,6 +10,18 @@ export const MAX_ATTACHMENTS = 5
 /** All attachments together. Kept under what the host accepts in one request. */
 export const MAX_ATTACHMENT_BYTES = 4 * 1024 * 1024
 
+/**
+ * Who signs the email, at the bottom. `name` is the line in the email; `role` is the smaller line
+ * under it. The first one is what is used when nothing is chosen.
+ */
+export const SIGNERS = [
+  { id: "team", label: "The ARES 2027 Team", name: "Thank you, the ARES 2027 Team", role: "" },
+  { id: "admin", label: "The ARES 2027 Admin", name: "Thank you, the ARES 2027 Admin", role: "" },
+  { id: "founder", label: "Anthony Gerard Leuterio", name: "Anthony Gerard Leuterio", role: "Founder and CEO, Filipino Homes" },
+] as const
+export type SignerId = (typeof SIGNERS)[number]["id"]
+export const isSignerId = (value: unknown): value is SignerId => SIGNERS.some((signer) => signer.id === value)
+
 export const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 /** Files that mail servers refuse to carry. */
 const BLOCKED = /\.(exe|bat|cmd|com|scr|msi|js|jse|vbs|vbe|ps1|jar|lnk|dll|apk|app|sh|hta|cpl|reg|iso)$/i
@@ -45,9 +57,11 @@ const linkify = (escaped: string) =>
     return `<a href="${url}" style="color:#2a1458;font-weight:bold;">${url}</a>${found.slice(url.length)}`
   })
 
-export function customEmail(subject: string, message: string) {
+export function customEmail(subject: string, message: string, signedBy: SignerId = "team") {
+  const signer = SIGNERS.find((item) => item.id === signedBy) ?? SIGNERS[0]
   const text = message.replace(/\r\n/g, "\n").trim()
   const paragraphs = text.split(/\n{2,}/).map((block) => emailParagraph(linkify(escapeHtml(block)).replace(/\n/g, "<br>")))
-  const html = aresEmail({ thai: "", title: subject, preview: text.replace(/\s+/g, " ").slice(0, 140), body: paragraphs.join("") })
-  return { subject, text, html }
+  const html = aresEmail({ thai: "", title: subject, preview: text.replace(/\s+/g, " ").slice(0, 140), body: paragraphs.join(""), signature: { name: signer.name, role: signer.role } })
+  // Without the design, the email still says who it is from.
+  return { subject, text: `${text}\n\n${signer.name}${signer.role ? `\n${signer.role}` : ""}`, html }
 }

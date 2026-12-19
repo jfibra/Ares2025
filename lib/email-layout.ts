@@ -56,8 +56,25 @@ const flourish = (color: string) =>
  * Wraps the body of an email in the ARES 2027 frame.
  * `thai` is the short Thai line above the title; `preview` is the line inboxes show after the subject.
  */
-/** `thai` may be empty to leave that line out. `closing` replaces the usual "Thank you" sign-off with one line of your own. */
-export function aresEmail({ thai, title, preview, body, closing }: { thai: string; title: string; preview: string; body: string; closing?: string }) {
+/**
+ * `thai` may be empty to leave that line out. `closing` replaces the usual "Thank you" sign-off with one line of your own.
+ * `signature` keeps the Thai "thank you" and signs with that name instead of the team, with the person's title under it.
+ */
+export function aresEmail({
+  thai,
+  title,
+  preview,
+  body,
+  closing,
+  signature,
+}: {
+  thai: string
+  title: string
+  preview: string
+  body: string
+  closing?: string
+  signature?: { name: string; role?: string }
+}) {
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -89,7 +106,9 @@ export function aresEmail({ thai, title, preview, body, closing }: { thai: strin
           closing
             ? `<p style="margin:0;font-family:${SANS};font-size:17px;font-weight:bold;color:#2a1458;">${escapeHtml(closing)}</p>`
             : `<p lang="th" style="margin:0 0 4px;font-family:${SANS};font-size:16px;color:#b8862b;">ขอบคุณ</p>
-        <p style="margin:0;font-family:${SANS};font-size:16px;font-weight:bold;color:#2a1458;">Thank you, the ARES 2027 Team</p>`
+        <p style="margin:0;font-family:${SANS};font-size:16px;font-weight:bold;color:#2a1458;">${signature ? escapeHtml(signature.name) : "Thank you, the ARES 2027 Team"}</p>${
+          signature?.role ? `\n        <p style="margin:3px 0 0;font-family:${SANS};font-size:13px;line-height:1.5;color:#7a6a4a;">${escapeHtml(signature.role)}</p>` : ""
+        }`
         }
       </td></tr>
       <tr><td align="center" bgcolor="#2a1458" style="padding:20px 28px;background-color:#2a1458;background-image:linear-gradient(135deg,#2a1458 0%,#1a0d3d 55%,#3a0d2a 100%);">

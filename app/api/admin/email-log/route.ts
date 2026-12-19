@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server"
 import { getAdmin } from "@/lib/auth"
 import { sendCustomEmail } from "@/lib/custom-email"
-import { customEmailProblem, parseRecipients } from "@/lib/custom-email-rules"
+import { customEmailProblem, isSignerId, parseRecipients } from "@/lib/custom-email-rules"
 import { loadEmailLog } from "@/lib/email-log"
 
 export const runtime = "nodejs"
@@ -34,6 +34,8 @@ export async function POST(request: Request) {
   const to = parseRecipients(field("to"))
   const subject = field("subject").replace(/\s+/g, " ")
   const message = field("message")
+  const signedBy = field("signedBy") || "team"
+  if (!isSignerId(signedBy)) return refuse("Choose who the email is signed by.")
   const files = form.getAll("files").filter((entry): entry is File => entry instanceof File)
   const problem = customEmailProblem(to, subject, message, files)
   if (problem) return refuse(problem)
@@ -46,7 +48,7 @@ export async function POST(request: Request) {
         contentType: file.type || undefined,
       })),
     )
-    const result = await sendCustomEmail(to, subject, message, attachments)
+    const result = await sendCustomEmail(to, subject, message, attachments, signedBy)
     if (result.sent.length === 0) return refuse(`The email could not be sent: ${result.failed[0]?.reason ?? "unknown reason"}`, 502)
     return NextResponse.json({ success: true, ...result })
   } catch (error) {
