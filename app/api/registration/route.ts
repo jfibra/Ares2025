@@ -1,7 +1,7 @@
 import { randomUUID } from "crypto"
 import { NextResponse } from "next/server"
 import { EMAIL_PATTERN, parseManualDetails, resolveAgent, type ManualDetails } from "@/lib/agent-registration"
-import { getRegistrationFee, getSlotsLeft } from "@/lib/payments"
+import { getRegistrationFee, getSlotStatus } from "@/lib/payments"
 import { MAX_PHOTO_BYTES, PHOTO_BUCKET, PHOTO_TYPES } from "@/lib/photo"
 import { resolveAttendance, resolvePartnerBirthDate, resolvePartnerPoloSize, validateAgentDetails } from "@/lib/registrations"
 import { createSupabaseAdmin } from "@/lib/supabase-server"
@@ -88,8 +88,8 @@ export async function POST(request: Request) {
     if (photos.some((photo) => !PHOTO_TYPES[photo.type])) return invalid("photo", "Your photo must be a JPG, PNG or WEBP image.")
     if (photos.some((photo) => photo.size > MAX_PHOTO_BYTES)) return invalid("photo", "Your photo is larger than 3 MB.")
     // Slots are limited; a couple who are both joining needs two.
-    const slotsLeft = await getSlotsLeft()
-    if (slotsLeft <= 0) return NextResponse.json({ success: false, status: "full" }, { status: 409 })
+    const { left: slotsLeft, opening } = await getSlotStatus()
+    if (slotsLeft <= 0) return NextResponse.json({ success: false, status: "full", opening }, { status: 409 })
     if (attendance.attendee_count > slotsLeft) {
       return NextResponse.json(
         {

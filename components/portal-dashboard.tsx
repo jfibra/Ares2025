@@ -73,6 +73,7 @@ import DailyReport from "@/components/daily-report"
 import { PaymentCountdown, setPagePaymentTimer } from "@/components/payment-countdown"
 import { FacebookLinkForm } from "@/components/facebook-link-form"
 import { ADMIN_TEAMS, adminTeamOf, isAdminTeam } from "@/lib/direct-teams"
+import { formatOpening, type SlotOpening } from "@/lib/registration-opening"
 import { DEFAULT_PAYMENT_TIMER, UNPAID_WINDOW, isOnPaymentClock, paymentDeadlineMs, type PaymentTimer } from "@/lib/unpaid-rule"
 import { OwnTicketCard } from "@/components/own-ticket-fields"
 import PastAttendeesPanel from "@/components/past-attendees-panel"
@@ -223,6 +224,7 @@ export default function PortalDashboard({
   initialFee,
   initialFeeChangedAt = null,
   initialSlotLimit = 300,
+  initialSlotOpening = null,
   initialPaymentTimer = DEFAULT_PAYMENT_TIMER,
   initialTeamLeaders = [],
   initialInviteToken = null,
@@ -248,6 +250,8 @@ export default function PortalDashboard({
   /** When the fee last changed: unpaid registrations made before this now owe the new fee. */
   initialFeeChangedAt?: string | null
   initialSlotLimit?: number
+  /** Admin: added slots that are not open for registration yet. */
+  initialSlotOpening?: SlotOpening | null
   /** The admin's switch for the 3-day payment timer. */
   initialPaymentTimer?: PaymentTimer
   initialTeamLeaders?: TeamLeader[]
@@ -282,6 +286,7 @@ export default function PortalDashboard({
   const [feeChangedAt, setFeeChangedAt] = useState(initialFeeChangedAt)
   // Admin: how many people can register in total.
   const [slotLimit, setSlotLimit] = useState(initialSlotLimit)
+  const [slotOpening, setSlotOpening] = useState<SlotOpening | null>(initialSlotOpening)
   // The admin's switch for the 3-day payment timer; every countdown on the page follows it.
   const [paymentTimer, setPaymentTimer] = useState(initialPaymentTimer)
   useEffect(() => setPagePaymentTimer(paymentTimer), [paymentTimer])
@@ -423,6 +428,7 @@ export default function PortalDashboard({
         setFee(result.fee)
         setFeeChangedAt(result.feeChangedAt ?? null)
         if (typeof result.slotLimit === "number") setSlotLimit(result.slotLimit)
+        if (isAdmin) setSlotOpening(result.slotOpening ?? null)
         if (result.paymentTimer) setPaymentTimer(result.paymentTimer)
         setSelected(new Set())
         if (result.adminAccounts) setAdminAccounts(result.adminAccounts)
@@ -596,14 +602,18 @@ export default function PortalDashboard({
       if (result) setPaymentTimer(result.paymentTimer)
     })
 
-  const saveSlots = (value: number) =>
+  /** `opensAt` is when added slots open for registration; it is required when the total goes up. */
+  const saveSlots = (value: number, opensAt?: string) =>
     run("slots", "Could not save the number of slots.", async () => {
       const result = await call("/api/admin/slots", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ slots: value }),
+        body: JSON.stringify({ slots: value, opensAt }),
       })
-      if (result) setSlotLimit(result.slots)
+      if (result) {
+        setSlotLimit(result.slots)
+        setSlotOpening(result.opening ?? null)
+      }
     })
 
   const toggleSelected = (id: number) =>
@@ -1658,7 +1668,7 @@ export default function PortalDashboard({
           ) : tab === "overview" ? (
             <div className="mt-6 space-y-6">
               <DailyReport registrations={rows} leaderEmails={leaderEmails} scope="all" />
-              <AdminOverview registrations={rows} leaders={leaders} declines={declines} slotLimit={slotLimit} fee={fee} />
+              <AdminOverview registrations={rows} leaders={leaders} declines={declines} slotLimit={slotLimit} slotOpening={slotOpening} fee={fee} />
             </div>
           ) : tab === "qr" ? (
             <AgentQrPanel />
@@ -1831,8 +1841,12 @@ export default function PortalDashboard({
                     id: "slots",
                     label: "Slots",
                     icon: Ticket,
-                    hint: slotsTaken >= slotLimit ? "Registration is full" : `${(slotLimit - slotsTaken).toLocaleString()} of ${slotLimit.toLocaleString()} left`,
-                    alert: slotsTaken >= slotLimit,
+                    hint: slotOpening
+                      ? `${slotOpening.slots.toLocaleString()} not open yet`
+                      : slotsTaken >= slotLimit
+                        ? "Registration is full"
+                        : `${(slotLimit - slotsTaken).toLocaleString()} of ${slotLimit.toLocaleString()} left`,
+                    alert: slotsTaken >= slotLimit - (slotOpening?.slots ?? 0),
                   },
                   { id: "timer", label: "Payment timer", icon: Clock, hint: paymentTimer.on ? `On · ${UNPAID_WINDOW} to pay` : "Turned off", alert: !paymentTimer.on },
                   {
@@ -1851,7 +1865,7 @@ export default function PortalDashboard({
                 {settingsSection === "fee" ? (
                   <FeePanel fee={fee} busy={busyKey === "fee"} onSave={saveFee} />
                 ) : settingsSection === "slots" ? (
-                  <SlotsPanel limit={slotLimit} taken={slotsTaken} busy={busyKey === "slots"} onSave={saveSlots} />
+                  <SlotsPanel limit={slotLimit} taken={slotsTaken} opening={slotOpening} busy={busyKey === "slots"} onSave={saveSlots} />
                 ) : settingsSection === "timer" ? (
                   <PaymentTimerPanel
                     timer={paymentTimer}
@@ -3135,7 +3149,58 @@ function SettingsNav({ items, current, onChange }: { items: SettingsNavItem[]; c
 }
 
 /** Admin only: how many people can register before registration closes by itself. */
-function SlotsPanel({ limit, taken, busy, onSave }: { limit: number; taken: number; busy: boolean; onSave: (limit: number) => void }) {
+/** What a date-and-time box holds ("2027-01-05T08:00") for a moment, read as Philippine time. */
+const manilaInput = (ms: number) => new Date(ms + 8 * 3_600_000).toISOString().slice(0, 16)
+/** The moment a date-and-time box means, as Philippine time; null when it is empty or not a date. */
+const manilaMoment = (value: string) => {
+  const ms = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(value) ? new Date(`${value.slice(0, 16)}:00+08:00`).getTime() : NaN
+  return Number.isFinite(ms) ? ms : null
+}
+
+/** The date and time added slots open for registration, in Philippine time. */
+function OpeningField({ id, value, onChange }: { id: string; value: string; onChange: (value: string) => void }) {
+  return (
+    <div>
+      <label htmlFor={id} className={fieldLabel}>
+        Opens for registration on <span className="font-normal text-[#7a6a4a]">(Philippine time)</span>
+      </label>
+      <div className="flex flex-wrap items-center gap-2">
+        <input id={id} type="datetime-local" required value={value} onChange={(e) => onChange(e.target.value)} className={`${fieldClass} w-60 tabular-nums`} />
+        <button type="button" onClick={() => onChange(manilaInput(Date.now()))} className="h-10 rounded-full border border-[#d4a437]/60 bg-white px-4 text-sm font-bold text-[#4a3413] transition-colors hover:border-[#2a1458]">
+          Right now
+        </button>
+      </div>
+    </div>
+  )
+}
+
+function SlotsPanel({
+  limit,
+  taken,
+  opening,
+  busy,
+  onSave,
+}: {
+  limit: number
+  taken: number
+  /** Added slots that are still waiting for their opening time. */
+  opening: SlotOpening | null
+  busy: boolean
+  onSave: (limit: number, opensAt?: string) => void
+}) {
+  // When the slots being added open. Required: nothing is added without it.
+  const [opensAt, setOpensAt] = useState("")
+  const opensAtMs = manilaMoment(opensAt)
+  const opensLater = opensAtMs !== null && opensAtMs > Date.now() + 60_000
+  const opensAtIso = opensAtMs === null ? undefined : new Date(opensAtMs).toISOString()
+  // Moving the opening of slots that are already waiting.
+  const [moveTo, setMoveTo] = useState("")
+  const moveToMs = manilaMoment(moveTo)
+  useEffect(() => {
+    setOpensAt("")
+    setMoveTo(opening ? manilaInput(new Date(opening.at).getTime()) : "")
+  }, [limit, opening?.at, opening?.slots])
+  const waiting = opening?.slots ?? 0
   const [value, setValue] = useState(String(limit))
   useEffect(() => setValue(String(limit)), [limit])
   const parsed = Number(value)
@@ -3143,9 +3208,12 @@ function SlotsPanel({ limit, taken, busy, onSave }: { limit: number; taken: numb
   // Adding to the total, which is the usual need: registration is nearly full and more are wanted.
   const [extra, setExtra] = useState("")
   const more = Number(extra)
-  const canAdd = extra.trim() !== "" && Number.isInteger(more) && more > 0 && limit + more <= 100_000
+  const addable = extra.trim() !== "" && Number.isInteger(more) && more > 0 && limit + more <= 100_000
+  const canAdd = addable && opensAtMs !== null
   useEffect(() => setExtra(""), [limit])
-  const left = Math.max(0, limit - taken)
+  // What can be registered for now: the slots still waiting for their time are not open.
+  const left = Math.max(0, limit - waiting - taken)
+  const raising = valid && parsed > limit
   const percent = limit > 0 ? Math.min(100, Math.round((taken / limit) * 100)) : 100
 
   return (
@@ -3154,7 +3222,7 @@ function SlotsPanel({ limit, taken, busy, onSave }: { limit: number; taken: numb
       <h2 className="mt-2 text-2xl font-black text-[#2a1458]">Available slots</h2>
       <p className="mt-3 max-w-xl leading-relaxed text-[#5c4a2a]">
         Agents can register until every slot is taken, then registration closes by itself. Each person takes one slot, so a
-        couple who are both joining takes two. Raise the number at any time to open more.
+        couple who are both joining takes two. Add more at any time, and choose the date and time they open.
       </p>
 
       <div className="mt-5 max-w-xl">
@@ -3164,7 +3232,7 @@ function SlotsPanel({ limit, taken, busy, onSave }: { limit: number; taken: numb
             {limit.toLocaleString()} taken
           </span>
           <span className={`font-semibold ${left === 0 ? "text-[#9a1c15]" : "text-[#2a1458]"}`}>
-            {left === 0 ? "Registration is full" : `${left.toLocaleString()} left`}
+            {left === 0 ? (waiting ? "Closed until the new slots open" : "Registration is full") : `${left.toLocaleString()} open now`}
           </span>
         </div>
         <div
@@ -3179,15 +3247,39 @@ function SlotsPanel({ limit, taken, busy, onSave }: { limit: number; taken: numb
         </div>
       </div>
 
+      {opening ? (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (moveToMs !== null) onSave(limit, new Date(moveToMs).toISOString())
+          }}
+          className="mt-6 max-w-xl rounded-2xl border border-[#2a1458]/30 bg-[#f3ecff] p-5"
+        >
+          <h3 className="flex items-center gap-2 text-lg font-black text-[#2a1458]">
+            <Clock size={18} /> {waiting.toLocaleString()} {waiting === 1 ? "slot is" : "slots are"} not open yet
+          </h3>
+          <p className="mt-1 text-sm leading-relaxed text-[#4a3a2a]">
+            {waiting === 1 ? "It opens" : "They open"} for registration on <strong className="text-[#2a1458]">{formatOpening(opening.at)}</strong>, Philippine time. The registration page tells visitors
+            this date. Nobody can register for {waiting === 1 ? "it" : "them"} before then.
+          </p>
+          <div className="mt-4 flex flex-wrap items-end gap-3">
+            <OpeningField id="slot-move" value={moveTo} onChange={setMoveTo} />
+            <button type="submit" disabled={busy || moveToMs === null || moveToMs === new Date(opening.at).getTime()} className={goldButton}>
+              {busy ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />} {moveToMs !== null && moveToMs <= Date.now() + 60_000 ? "Open them now" : "Change the opening"}
+            </button>
+          </div>
+        </form>
+      ) : null}
+
       <form
         onSubmit={(e) => {
           e.preventDefault()
-          if (canAdd) onSave(limit + more)
+          if (canAdd) onSave(limit + more, opensAtIso)
         }}
         className="mt-6 max-w-xl rounded-2xl border border-[#d4a437]/60 bg-[#fdf8ea] p-5"
       >
         <h3 className="text-lg font-black text-[#2a1458]">Add more slots</h3>
-        <p className="mt-1 text-sm leading-relaxed text-[#5c4a2a]">Pick how many to add, or type your own number. They open for registration at once.</p>
+        <p className="mt-1 text-sm leading-relaxed text-[#5c4a2a]">Pick how many to add, or type your own number, then choose the date and time they open for registration.</p>
         <div className="mt-4 flex flex-wrap gap-2">
           {[10, 25, 50, 100].map((amount) => (
             <button
@@ -3220,14 +3312,28 @@ function SlotsPanel({ limit, taken, busy, onSave }: { limit: number; taken: numb
               className={`${fieldClass} w-40 tabular-nums`}
             />
           </div>
-          <button type="submit" disabled={!canAdd || busy} className={goldButton}>
-            {busy ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />} {canAdd ? `Add ${more.toLocaleString()} slots` : "Add slots"}
-          </button>
         </div>
+        <div className="mt-4">
+          <OpeningField id="slot-opens-at" value={opensAt} onChange={setOpensAt} />
+        </div>
+        <button type="submit" disabled={!canAdd || busy} className={`${goldButton} mt-4`}>
+          {busy ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />} {addable ? `Add ${more.toLocaleString()} slots` : "Add slots"}
+        </button>
+        {addable && opensAtMs === null ? <p className="mt-3 text-sm font-semibold text-[#9a1c15]">Choose the date and time these slots open for registration.</p> : null}
         {canAdd ? (
           <p className="mt-3 text-sm text-[#5c4a2a]">
-            Total goes from {limit.toLocaleString()} to <span className="font-bold text-[#2a1458]">{(limit + more).toLocaleString()}</span>, leaving{" "}
-            <span className="font-bold text-[#2a1458]">{Math.max(0, limit + more - taken).toLocaleString()}</span> open.
+            Total goes from {limit.toLocaleString()} to <span className="font-bold text-[#2a1458]">{(limit + more).toLocaleString()}</span>.{" "}
+            {opensLater ? (
+              <>
+                The {more.toLocaleString()} new {more === 1 ? "slot opens" : "slots open"} on <span className="font-bold text-[#2a1458]">{formatOpening(opensAtMs as number)}</span>, Philippine time
+                {waiting ? `, together with the ${waiting.toLocaleString()} already waiting` : ""}. Until then nobody can register for them.
+              </>
+            ) : (
+              <>
+                They open <span className="font-bold text-[#2a1458]">at once</span>
+                {waiting ? `, and so do the ${waiting.toLocaleString()} already waiting` : ""}, leaving <span className="font-bold text-[#2a1458]">{Math.max(0, limit + more - taken).toLocaleString()}</span> open.
+              </>
+            )}
           </p>
         ) : null}
       </form>
@@ -3235,7 +3341,7 @@ function SlotsPanel({ limit, taken, busy, onSave }: { limit: number; taken: numb
       <form
         onSubmit={(e) => {
           e.preventDefault()
-          if (valid) onSave(parsed)
+          if (valid && (!raising || opensAtMs !== null)) onSave(parsed, raising ? opensAtIso : undefined)
         }}
         className="mt-6 flex flex-wrap items-end gap-3"
       >
@@ -3254,9 +3360,16 @@ function SlotsPanel({ limit, taken, busy, onSave }: { limit: number; taken: numb
             className={`${fieldClass} w-48 tabular-nums`}
           />
         </div>
-        <button type="submit" disabled={!valid || busy || parsed === limit} className={goldButton}>
+        <button type="submit" disabled={!valid || busy || parsed === limit || (raising && opensAtMs === null)} className={goldButton}>
           {busy ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />} Save total
         </button>
+        {raising ? (
+          <p className={`basis-full text-sm ${opensAtMs === null ? "font-semibold text-[#9a1c15]" : "text-[#5c4a2a]"}`}>
+            {opensAtMs === null
+              ? "A higher total adds slots: choose the date and time they open, in the box above."
+              : `The ${(parsed - limit).toLocaleString()} added ${parsed - limit === 1 ? "slot opens" : "slots open"} ${opensLater ? `on ${formatOpening(opensAtMs)}, Philippine time` : "at once"}.`}
+          </p>
+        ) : null}
         {valid && parsed < taken ? (
           <p className="pb-3 text-sm text-[#9a1c15]">Lower than the {taken.toLocaleString()} already registered: nobody else can register.</p>
         ) : null}

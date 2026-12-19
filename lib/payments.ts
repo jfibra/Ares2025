@@ -8,6 +8,7 @@ import {
 import { createSupabaseAdmin } from "@/lib/supabase-server"
 import { getPaymentTimer, publicPaymentTimer } from "@/lib/payment-timer"
 import { DEFAULT_PAYMENT_TIMER, type PaymentTimer } from "@/lib/unpaid-rule"
+import type { SlotOpening } from "@/lib/registration-opening"
 
 // Server only.
 
@@ -50,11 +51,55 @@ export async function getSlotLimit(): Promise<number> {
   return Number.isInteger(limit) && limit >= 0 ? limit : DEFAULT_SLOT_LIMIT
 }
 
-export async function setSlotLimit(limit: number) {
-  const { error } = await createSupabaseAdmin()
-    .from("app_settings")
-    .upsert({ key: SLOTS_KEY, value: String(limit), updated_at: new Date().toISOString() }, { onConflict: "key" })
+const SLOTS_OPENING_KEY = "registration_slots_opening"
+
+/** The added slots that are still waiting for their opening time, or null when every slot is open. */
+export async function getSlotOpening(): Promise<SlotOpening | null> {
+  const { data, error } = await createSupabaseAdmin().from("app_settings").select("value").eq("key", SLOTS_OPENING_KEY).maybeSingle()
   if (error) throw error
+  if (!data?.value) return null
+  try {
+    const { at, slots } = JSON.parse(data.value) as Partial<SlotOpening>
+    const moment = typeof at === "string" ? new Date(at).getTime() : NaN
+    // Once the time has come the slots are simply open: nothing needs to run at that moment.
+    if (!Number.isFinite(moment) || moment <= Date.now() || !Number.isInteger(slots) || (slots as number) <= 0) return null
+    return { at: new Date(moment).toISOString(), slots: slots as number }
+  } catch {
+    return null
+  }
+}
+
+/** Thrown when slots are added without saying when they open. */
+export class OpeningTimeNeeded extends Error {}
+
+/**
+ * Sets the total number of slots. Slots that are added open at `opensAt`, which is then required;
+ * until that moment they cannot be registered for. A time that has already come opens them at once.
+ * With the total unchanged, `opensAt` moves the opening of the slots that are still waiting.
+ */
+export async function setSlotLimit(limit: number, opensAt?: string | null): Promise<{ slots: number; opening: SlotOpening | null }> {
+  const supabase = createSupabaseAdmin()
+  const [current, waiting] = await Promise.all([getSlotLimit(), getSlotOpening()])
+  const added = limit - current
+  if (added > 0 && !opensAt) throw new OpeningTimeNeeded()
+  const at = opensAt ?? waiting?.at ?? null
+  // Lowering the total takes from the slots that are still waiting first.
+  const held = Math.min(limit, Math.max(0, (waiting?.slots ?? 0) + added))
+  const opening = held > 0 && at && new Date(at).getTime() > Date.now() ? { at: new Date(at).toISOString(), slots: held } : null
+
+  const now = new Date().toISOString()
+  // The waiting slots are saved first, so added slots are never open before their time.
+  if (opening) {
+    const { error } = await supabase.from("app_settings").upsert({ key: SLOTS_OPENING_KEY, value: JSON.stringify(opening), updated_at: now }, { onConflict: "key" })
+    if (error) throw error
+  }
+  const { error } = await supabase.from("app_settings").upsert({ key: SLOTS_KEY, value: String(limit), updated_at: now }, { onConflict: "key" })
+  if (error) throw error
+  if (!opening) {
+    const { error: clearError } = await supabase.from("app_settings").delete().eq("key", SLOTS_OPENING_KEY)
+    if (clearError) throw clearError
+  }
+  return { slots: limit, opening }
 }
 
 /** Slots still open: the limit minus every person already registered, paid or not. */
@@ -62,13 +107,17 @@ export async function getSlotsLeft(): Promise<number> {
   return (await getSlotStatus()).left
 }
 
-/** The total number of slots and how many are still open. */
-export async function getSlotStatus(): Promise<{ limit: number; left: number }> {
+/**
+ * The slots that can be registered for now and how many of them are still open. Added slots that
+ * are waiting for their opening time are not counted in either; `opening` says when they open.
+ */
+export async function getSlotStatus(): Promise<{ limit: number; left: number; opening: SlotOpening | null }> {
   const supabase = createSupabaseAdmin()
-  const [limit, taken] = await Promise.all([getSlotLimit(), supabase.from("registrations").select("attendee_count").limit(100_000)])
+  const [total, opening, taken] = await Promise.all([getSlotLimit(), getSlotOpening(), supabase.from("registrations").select("attendee_count").limit(100_000)])
   if (taken.error) throw taken.error
-  const people = (taken.data ?? []).reduce((total, row) => total + (row.attendee_count ?? 1), 0)
-  return { limit, left: Math.max(0, limit - people) }
+  const people = (taken.data ?? []).reduce((sum, row) => sum + (row.attendee_count ?? 1), 0)
+  const limit = Math.max(0, total - (opening?.slots ?? 0))
+  return { limit, left: Math.max(0, limit - people), opening }
 }
 
 /** Everything a dashboard shows. `teamLeaderId` limits it to one team leader's own records. */
@@ -79,6 +128,8 @@ export async function loadDashboardData(teamLeaderId?: number): Promise<{
   /** When the fee last changed: unpaid registrations made before this now owe the new fee. */
   feeChangedAt: string | null
   slotLimit: number
+  /** Added slots that are not open yet, counted in `slotLimit`. */
+  slotOpening: SlotOpening | null
   /** The 3-day payment timer. Only the admin is told when it is off; a team leader always gets "on". */
   paymentTimer: PaymentTimer
 }> {
@@ -89,11 +140,12 @@ export async function loadDashboardData(teamLeaderId?: number): Promise<{
     registrations = registrations.eq("team_leader_id", teamLeaderId)
     remittances = remittances.eq("team_leader_id", teamLeaderId)
   }
-  const [regs, rems, fee, slotLimit, feeChangedAt, paymentTimer] = await Promise.all([
+  const [regs, rems, fee, slotLimit, slotOpening, feeChangedAt, paymentTimer] = await Promise.all([
     registrations,
     remittances,
     getRegistrationFee(),
     getSlotLimit(),
+    getSlotOpening(),
     getFeeChangedAt().catch(() => null),
     getPaymentTimer().catch(() => DEFAULT_PAYMENT_TIMER),
   ])
@@ -105,6 +157,7 @@ export async function loadDashboardData(teamLeaderId?: number): Promise<{
     fee,
     feeChangedAt,
     slotLimit,
+    slotOpening,
     paymentTimer: teamLeaderId === undefined ? paymentTimer : publicPaymentTimer(paymentTimer),
   }
 }

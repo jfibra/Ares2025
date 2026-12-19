@@ -3,11 +3,11 @@
 import { useEffect, useState } from "react"
 import RegistrationPage from "@/components/registration-page"
 import RegistrationCountdown from "@/components/registration-countdown"
-import { registrationOpensAtMs } from "@/lib/registration-opening"
+import { type SlotOpening, registrationOpensAtMs } from "@/lib/registration-opening"
 
 const secondsUntilOpen = (now: number) => Math.max(0, Math.ceil((registrationOpensAtMs - now) / 1000))
 
-export type SlotStatus = { limit: number; left: number } | null
+export type SlotStatus = { limit: number; left: number; opening?: SlotOpening | null } | null
 
 /**
  * Shows the countdown until registration opens, then swaps in the form by itself.

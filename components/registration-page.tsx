@@ -54,7 +54,8 @@ import { PhotoField } from "@/components/photo-field"
 import { RegistrationIncludes } from "@/components/registration-includes"
 import { isAdminTeam } from "@/lib/direct-teams"
 import type { LeaderContact } from "@/lib/tl-contact"
-import { GENERAL_REGISTRATION_NOTICE, generalRegistrationOpensAtMs } from "@/lib/registration-opening"
+import { useRouter } from "next/navigation"
+import { GENERAL_REGISTRATION_NOTICE, type SlotOpening, generalRegistrationOpensAtMs, slotsOpeningNotice } from "@/lib/registration-opening"
 import { Particles, Reveal, staggerContainer, staggerItem } from "@/components/motion"
 import {
   CornerFlourish,
@@ -397,12 +398,22 @@ function noticeFor(result: Record<string, unknown> | null): Notice {
         title: "Your team leader hasn't registered yet",
         text: `${result.teamLeaderName ? `${result.teamLeaderName} (${result.team})` : `The leader of ${result.team}`} needs to register first. Please ask them, then come back.`,
       }
-    case "full":
+    case "full": {
+      // More slots have been added and are waiting for their opening time.
+      const opening = result.opening as SlotOpening | null | undefined
+      if (opening?.at) {
+        return {
+          tone: "info",
+          title: "More slots are opening soon",
+          text: `All available slots have been taken for now. ${slotsOpeningNotice(opening)} Please come back then to register.`,
+        }
+      }
       return {
         tone: "warning",
         title: "Registration is full",
         text: "All available slots have been taken for now. Please ask your team leader or the ARES admin if more slots will open.",
       }
+    }
     case "already_registered":
       return result.confirmed
         ? { tone: "info", title: "You're already registered", text: "Your payment has been confirmed. See you in Bangkok!" }
@@ -426,8 +437,18 @@ function noticeFor(result: Record<string, unknown> | null): Notice {
   }
 }
 
-const RegistrationPage = ({ slots = null }: { slots?: { limit: number; left: number } | null }) => {
+const RegistrationPage = ({ slots = null }: { slots?: { limit: number; left: number; opening?: SlotOpening | null } | null }) => {
   const reduce = useReducedMotion()
+  const router = useRouter()
+  // Added slots that are waiting for their opening time. When it comes, the page loads the new count by itself.
+  const opening = slots?.opening ?? null
+  useEffect(() => {
+    if (!opening) return
+    const wait = new Date(opening.at).getTime() - Date.now()
+    // setTimeout cannot wait longer than about 24 days.
+    const timer = setTimeout(() => router.refresh(), Math.min(Math.max(wait, 0) + 1500, 2_000_000_000))
+    return () => clearTimeout(timer)
+  }, [opening?.at, router])
 
   const [stage, setStage] = useState<Stage>("email")
   const [email, setEmail] = useState("")
@@ -813,6 +834,11 @@ const RegistrationPage = ({ slots = null }: { slots?: { limit: number; left: num
                       <>
                         <span className="font-bold text-[#fbe7a1]">Limited slots left.</span>
                         <span className="font-semibold text-[#fbe7a1]">Register for your slot now.</span>
+                      </>
+                    ) : opening ? (
+                      <>
+                        <span className="font-bold text-[#fbe7a1]">All slots have been taken for now.</span>
+                        <span className="font-semibold text-[#fbe7a1]">{slotsOpeningNotice(opening)}</span>
                       </>
                     ) : (
                       <span className="font-semibold text-[#fbe7a1]">

@@ -19,3 +19,23 @@ export const generalRegistrationOpensAtMs = new Date(GENERAL_REGISTRATION_OPENS_
 /** Shown to someone who did not attend ARES 2025 and tries to register during pre-registration. */
 export const GENERAL_REGISTRATION_NOTICE =
   "General Registration will be open on December 5, 2026, 8:00 AM, on a first-come, first-served basis."
+
+/**
+ * Slots the admin added that are not open yet: `slots` of them open at `at`. Until then they
+ * cannot be registered for. Null when every slot is open.
+ */
+export type SlotOpening = { at: string; slots: number }
+
+/** A moment as people read it, in Philippine time: "Monday, January 5, 2027 at 8:00 AM". */
+export function formatOpening(at: string | number) {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Manila", weekday: "long", month: "long", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", hour12: true })
+      .formatToParts(new Date(at))
+      .map((part) => [part.type, part.value]),
+  )
+  return `${parts.weekday}, ${parts.month} ${parts.day}, ${parts.year} at ${parts.hour}:${parts.minute} ${parts.dayPeriod}`
+}
+
+/** What someone is told when no slot is open but more are on their way. */
+export const slotsOpeningNotice = (opening: SlotOpening) =>
+  `${opening.slots.toLocaleString()} more ${opening.slots === 1 ? "slot opens" : "slots open"} on ${formatOpening(opening.at)}, Philippine time, first come, first served.`

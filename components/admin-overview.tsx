@@ -31,12 +31,15 @@ export default function AdminOverview({
   leaders,
   declines,
   slotLimit,
+  slotOpening = null,
   fee,
 }: {
   registrations: Registration[]
   leaders: TeamLeader[]
   declines: TlDecline[]
   slotLimit: number
+  /** Added slots that are not open for registration yet. */
+  slotOpening?: { at: string; slots: number } | null
   fee: number | null
 }) {
   const [shirtViewKey, setShirtViewKey] = useState("all")
@@ -98,12 +101,13 @@ export default function AdminOverview({
 
   const notAttending = leaders.length - stats.attendingLeaders
   const slotsLeft = Math.max(0, slotLimit - stats.totalPeople)
+  const slotsWaiting = Math.min(slotsLeft, slotOpening?.slots ?? 0)
   const tiles = [
     {
       icon: Ticket,
       label: "Total registrants",
       value: stats.totalPeople,
-      lines: [`${count(registrations.length)} registrations`, `${count(stats.totalPeople)} of ${count(slotLimit)} slots taken · ${count(slotsLeft)} left`],
+      lines: [`${count(registrations.length)} registrations`, `${count(stats.totalPeople)} of ${count(slotLimit)} slots taken · ${count(slotsLeft)} left${slotsWaiting ? ` (${count(slotsWaiting)} not open yet)` : ""}`],
     },
     {
       icon: UserCog,

@@ -145,7 +145,13 @@ export const MCP_TOOLS: Tool[] = [
           const rows = data.registrations.filter((row) => row.payment_status === status)
           return { payment_status: status, registrations: rows.length, people: people(rows), amount: money(rows) }
         }),
-        slots: { limit: data.slotLimit, taken, left: Math.max(0, data.slotLimit - taken) },
+        slots: {
+          limit: data.slotLimit,
+          taken,
+          left: Math.max(0, data.slotLimit - taken),
+          // Part of "left": added slots nobody can register for until this moment.
+          not_open_yet: data.slotOpening ? { slots: data.slotOpening.slots, opens_at: data.slotOpening.at } : null,
+        },
         fee_per_person: data.fee,
         currency: "PHP",
         payment_timer: stats.timerOn ? { on: true, almost_out_of_time: stats.almost.length, already_past_3_days: stats.overdue } : { on: false },
