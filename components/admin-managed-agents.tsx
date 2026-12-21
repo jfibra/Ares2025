@@ -21,11 +21,11 @@ const linkClass = "flex items-center gap-1.5 font-semibold text-[#0078b6] hover:
 
 const COPY = {
   declined: {
-    heading: "Agents of team leaders not joining",
-    intro: "These agents registered even though their team leader is not joining. They pay you directly, using your payment details in Settings, and only you can confirm their payment.",
-    column: "Team leader (not joining)",
-    handler: null,
-    empty: "No agent of a team leader who is not joining has registered yet.",
+    heading: "Agents with no team leader",
+    intro: "These agents registered without a team leader: theirs is not joining, or they typed a team that is not in the list when they registered. They pay you directly, using your payment details in Settings, and only you can confirm their payment. If an agent's team leader is registered, choose that team leader under \"Handled by\" before the agent pays: the agent moves to that team leader's dashboard.",
+    column: "Team leader",
+    handler: "Handled by",
+    empty: "No agent without a team leader has registered yet.",
   },
   team: {
     heading: "Registered agents",
@@ -82,9 +82,9 @@ export default function AdminManagedAgents({
   onOpen?: (agent: Registration) => void
   /** Guests only: every registration, to name the agent who invited a guest. */
   inviters?: Registration[]
-  /** Guests only: the registered team leaders a guest can be handed to. */
+  /** The registered team leaders a guest, or an agent with no team leader, can be handed to. */
   leaders?: TeamLeader[]
-  /** Guests only: hand the guest to a team leader, or back to the admin (null). */
+  /** Hand the guest or agent to a team leader, or a guest back to the admin (null). */
   onAssign?: (agent: Registration, teamLeaderId: number | null) => void
 }) {
   /** The team leader or agent whose guest link a guest registered through, by name. */

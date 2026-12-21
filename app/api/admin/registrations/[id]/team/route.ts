@@ -15,6 +15,8 @@ const fail = (message: string, status = 400) => NextResponse.json({ success: fal
  * An admin puts a registered guest on a team, so that team's leader handles the registration
  * (takes the payment and confirms it), or takes the guest back (`team_leader_id: null`) so the
  * admin handles it again. Only while the guest has not paid, so no money changes hands twice.
+ * An agent who registered with no team leader (they typed a team that is not in the list, say)
+ * can be put on their team leader's team the same way; they then belong to that team leader.
  */
 export async function PATCH(request: Request, { params }: Context) {
   if (!(await getAdmin())) return fail("Not signed in.", 401)
@@ -39,20 +41,19 @@ export async function PATCH(request: Request, { params }: Context) {
       change = { team_leader_id: leader.id, team_leader_name: leader.name, team: leader.team }
     }
 
-    const { data, error } = await supabase
-      .from("registrations")
-      .update(change)
-      .eq("id", id)
-      .not("guest_type", "is", null)
-      .eq("payment_status", "unpaid")
-      .select(REGISTRATION_COLUMNS)
-      .maybeSingle()
+    const { data: current, error: findError } = await supabase.from("registrations").select("guest_type,team_leader_id").eq("id", id).maybeSingle()
+    if (findError) throw findError
+    if (!current) return fail("Registration not found.", 404)
+    const guest = Boolean(current.guest_type)
+    // An agent is only ever moved from "no team leader" to a team leader, never between team leaders or back.
+    if (!guest && (leaderId === null || current.team_leader_id !== null)) return fail("Only an agent with no team leader can be moved to a team leader here.", 409)
+
+    let update = supabase.from("registrations").update(change).eq("id", id).eq("payment_status", "unpaid")
+    update = guest ? update.not("guest_type", "is", null) : update.is("guest_type", null).is("team_leader_id", null)
+    const { data, error } = await update.select(REGISTRATION_COLUMNS).maybeSingle()
     if (error) throw error
     if (!data) {
-      const { data: exists } = await supabase.from("registrations").select("guest_type").eq("id", id).maybeSingle()
-      if (!exists) return fail("Registration not found.", 404)
-      if (!exists.guest_type) return fail("Only a guest can be moved to a team here.", 409)
-      return fail("This guest's payment was already recorded, so the team cannot be changed. Undo the payment first.", 409)
+      return fail(`This ${guest ? "guest" : "agent"}'s payment was already recorded, so the team cannot be changed. Undo the payment first.`, 409)
     }
     return NextResponse.json({ success: true, registration: { ...data, amount: data.amount === null ? null : Number(data.amount) } as Registration })
   } catch (error) {

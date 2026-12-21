@@ -2164,6 +2164,8 @@ export default function PortalDashboard({
               {isAdmin && isDeclinedTab ? (
                 <AdminManagedAgents
                   agents={adminManaged}
+                  leaders={leaders}
+                  onAssign={assignGuest}
                   fee={fee}
                   busyKey={busyKey}
                   onConfirm={setConfirmed}
