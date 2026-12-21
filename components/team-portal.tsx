@@ -5,6 +5,7 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { BadgeCheck, Clock, Contact, Info, LogOut, RefreshCw, Ticket, Users } from "lucide-react"
 import AdminManagedAgents from "@/components/admin-managed-agents"
+import PaymentReceiptDialog from "@/components/payment-receipt-dialog"
 import AdminTeamHandlerForm, { type TeamHandler } from "@/components/admin-team-handler-form"
 import { GoldRule, Lotus, brownLattice, goldLattice, goldText } from "@/components/thai-ornaments"
 import type { Registration, TlPaymentAccount } from "@/lib/registrations"
@@ -66,7 +67,22 @@ export default function TeamPortal({ teamName, userLabel, initial }: { teamName:
     }
   }
 
+  /** The registration whose payment is being confirmed and still needs a receipt attached. */
+  const [receiptFor, setReceiptFor] = useState<Registration | null>(null)
+
+  const confirmWithReceipt = async (receipt: File) => {
+    const row = receiptFor
+    if (!row) return
+    const form = new FormData()
+    form.set("confirmed_by_tl", "true")
+    form.set("receipt", receipt)
+    const result = await call(`/api/team/registrations/${row.id}`, { method: "PATCH", body: form })
+    if (result) setRows((all) => all.map((r) => (r.id === row.id ? { ...r, ...result.registration } : r)))
+  }
+
   const setConfirmed = async (row: Registration, received: boolean) => {
+    // A payment with no receipt on file asks for one first.
+    if (received && !row.agent_receipt_at) return setReceiptFor(row)
     setBusyKey(`registration-${row.id}`)
     setError(null)
     try {
@@ -289,6 +305,8 @@ export default function TeamPortal({ teamName, userLabel, initial }: { teamName:
 
         <GoldRule className="mx-auto mt-10 max-w-xs" />
       </main>
+
+      <PaymentReceiptDialog person={receiptFor?.name ?? null} onClose={() => setReceiptFor(null)} onSubmit={confirmWithReceipt} />
     </div>
   )
 }

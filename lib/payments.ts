@@ -1,3 +1,4 @@
+import { randomUUID } from "crypto"
 import {
   REGISTRATION_COLUMNS,
   REMITTANCE_COLUMNS,
@@ -166,11 +167,39 @@ export type ConfirmResult =
   | { ok: true; registration: Registration }
   | { ok: false; status: number; message: string }
 
+const MAX_RECEIPT_BYTES = 5 * 1024 * 1024
+const RECEIPT_TYPES: Record<string, string> = {
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp",
+  "image/heic": "heic",
+  "application/pdf": "pdf",
+}
+
+/**
+ * Reads a "payment received" request. It is JSON, or a form when a receipt comes with it.
+ * Null when the request is not valid.
+ */
+export async function readPaymentRequest(request: Request): Promise<{ received: boolean; receipt: File | null } | null> {
+  if ((request.headers.get("content-type") ?? "").includes("multipart/form-data")) {
+    const form = await request.formData().catch(() => null)
+    const value = form?.get("confirmed_by_tl")
+    if (!form || (value !== "true" && value !== "false")) return null
+    const receipt = form.get("receipt")
+    return { received: value === "true", receipt: receipt instanceof File && receipt.size > 0 ? receipt : null }
+  }
+  const body = await request.json().catch(() => null)
+  return typeof body?.confirmed_by_tl === "boolean" ? { received: body.confirmed_by_tl, receipt: null } : null
+}
+
 /**
  * "I received this agent's payment" (or undo it). `teamLeaderId` restricts a team
  * leader to their own agents; admins pass undefined.
+ *
+ * A payment is only confirmed with a receipt on file: the one the agent uploaded, or `receipt`,
+ * attached by whoever confirms it.
  */
-export async function setPaymentReceived(id: number, received: boolean, teamLeaderId?: number): Promise<ConfirmResult> {
+export async function setPaymentReceived(id: number, received: boolean, teamLeaderId?: number, receipt?: File | null): Promise<ConfirmResult> {
   const supabase = createSupabaseAdmin()
   let fee: number | null = null
   if (received) {
@@ -181,7 +210,7 @@ export async function setPaymentReceived(id: number, received: boolean, teamLead
   }
 
   // Each person pays the fee, so a couple who are both joining owes double.
-  let lookup = supabase.from("registrations").select("attendee_count,team_leader_id").eq("id", id)
+  let lookup = supabase.from("registrations").select("attendee_count,team_leader_id,agent_receipt_path").eq("id", id)
   if (teamLeaderId !== undefined) lookup = lookup.eq("team_leader_id", teamLeaderId)
   const { data: row, error: lookupError } = await lookup.maybeSingle()
   if (lookupError) throw lookupError
@@ -190,6 +219,26 @@ export async function setPaymentReceived(id: number, received: boolean, teamLead
   // pays the admin directly, so the admin's confirmation makes it fully paid, with no remittance.
   const adminManaged = teamLeaderId === undefined && Boolean(row) && row?.team_leader_id === null
   const paidStatus = adminManaged ? "verified" : "paid_to_tl"
+
+  // The receipt attached with the confirmation, stored before the payment is marked as received.
+  let receiptPath: string | null = null
+  if (received && row) {
+    if (receipt) {
+      if (receipt.size > MAX_RECEIPT_BYTES) return { ok: false, status: 400, message: "The receipt file is larger than 5 MB." }
+      const extension = RECEIPT_TYPES[receipt.type]
+      if (!extension) return { ok: false, status: 400, message: "The receipt must be a JPG, PNG, WEBP or HEIC image, or a PDF." }
+      receiptPath = `agents/${id}/${randomUUID()}.${extension}`
+      const { error: uploadError } = await supabase.storage
+        .from(RECEIPT_BUCKET)
+        .upload(receiptPath, Buffer.from(await receipt.arrayBuffer()), { contentType: receipt.type, upsert: false })
+      if (uploadError) throw uploadError
+    } else if (!row.agent_receipt_path) {
+      return { ok: false, status: 400, message: "Attach a photo or screenshot of the receipt to confirm this payment." }
+    }
+  }
+  const dropNewReceipt = async () => {
+    if (receiptPath) await supabase.storage.from(RECEIPT_BUCKET).remove([receiptPath])
+  }
 
   let query = supabase
     .from("registrations")
@@ -200,6 +249,7 @@ export async function setPaymentReceived(id: number, received: boolean, teamLead
             confirmed_at: new Date().toISOString(),
             payment_status: paidStatus,
             amount: (fee ?? 0) * people,
+            ...(receiptPath ? { agent_receipt_path: receiptPath, agent_receipt_at: new Date().toISOString() } : {}),
           }
         : { confirmed_by_tl: false, confirmed_at: null, payment_status: "unpaid", amount: null },
     )
@@ -211,7 +261,10 @@ export async function setPaymentReceived(id: number, received: boolean, teamLead
   if (teamLeaderId !== undefined) query = query.eq("team_leader_id", teamLeaderId)
 
   const { data, error } = await query.select(REGISTRATION_COLUMNS).maybeSingle()
+  if (error || !data) await dropNewReceipt() // nothing was recorded, so drop the file
   if (error) throw error
+  // A newer receipt replaces the earlier one.
+  if (data && receiptPath && row?.agent_receipt_path) await supabase.storage.from(RECEIPT_BUCKET).remove([row.agent_receipt_path])
   if (!data) {
     return {
       ok: false,

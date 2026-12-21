@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server"
 import { getAdmin } from "@/lib/auth"
 import { sendPendingConfirmationEmails } from "@/lib/confirmation-email"
-import { RECEIPT_BUCKET, setPaymentReceived } from "@/lib/payments"
+import { RECEIPT_BUCKET, readPaymentRequest, setPaymentReceived } from "@/lib/payments"
 import { PHOTO_BUCKET } from "@/lib/photo"
 import { createSupabaseAdmin } from "@/lib/supabase-server"
 
@@ -17,12 +17,12 @@ const unauthorized = () => NextResponse.json({ success: false, message: "Not sig
 export async function PATCH(request: Request, { params }: Context) {
   if (!(await getAdmin())) return unauthorized()
   const id = parseId(params.id)
-  const body = await request.json().catch(() => null)
-  if (id === null || typeof body?.confirmed_by_tl !== "boolean") {
+  const body = await readPaymentRequest(request)
+  if (id === null || body === null) {
     return NextResponse.json({ success: false, message: "Invalid request." }, { status: 400 })
   }
   try {
-    const result = await setPaymentReceived(id, body.confirmed_by_tl)
+    const result = await setPaymentReceived(id, body.received, undefined, body.receipt)
     if (!result.ok) return NextResponse.json({ success: false, message: result.message }, { status: result.status })
     // Paid straight to the admin, so this registrant is now fully registered: congratulate them.
     if (result.registration.payment_status === "verified") await sendPendingConfirmationEmails()
