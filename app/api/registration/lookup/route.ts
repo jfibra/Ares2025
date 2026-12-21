@@ -49,6 +49,8 @@ export async function POST(request: Request) {
         fee: fee === null ? null : fee * attendeeCount,
         attendee_count: attendeeCount,
         receipt_sent_at: waiting ? receiptAt : null,
+        // Paid, but with no receipt on file: they are asked to upload one.
+        receipt_needed: result.confirmed && !receiptAt,
       })
     }
     if (result.status !== "found" && result.status !== "needs_details") return NextResponse.json({ success: true, ...result })

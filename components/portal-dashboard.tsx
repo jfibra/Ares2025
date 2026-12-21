@@ -59,6 +59,8 @@ import {
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Counter } from "@/components/motion"
 import AdminManagedAgents from "@/components/admin-managed-agents"
+import PaymentReceiptDialog from "@/components/payment-receipt-dialog"
+import ReceiptRequestPanel from "@/components/receipt-request-panel"
 import AdminGuestForm from "@/components/admin-guest-form"
 import AdminCancellationsPanel from "@/components/admin-cancellations-panel"
 import AdminSponsorsPanel from "@/components/admin-sponsors-panel"
@@ -101,7 +103,7 @@ import {
 const LOGO_URL = "https://filipinohomes123.s3.ap-southeast-1.amazonaws.com/ares/logo/ARES+Landscape+LOGO.png"
 
 type Role = "admin" | "tl"
-type SettingsSection = "fee" | "slots" | "timer" | "payment" | "link" | "accounts" | "attendees"
+type SettingsSection = "fee" | "slots" | "timer" | "receipts" | "payment" | "link" | "accounts" | "attendees"
 type Tab = "overview" | "report" | "qr" | "emails" | "pending" | "confirmed" | "remittances" | "leaders" | "assign" | "declined" | "guests" | "adminteam" | "sponsors" | "cancelled" | "claude" | "frames" | "settings" | "payment" | "payadmin"
 type Row = Record<string, unknown> & { id: number }
 type Column = {
@@ -446,8 +448,15 @@ export default function PortalDashboard({
     }
   }
 
-  const setConfirmed = (row: Registration, value: boolean) =>
-    run(`registration-${row.id}`, "Could not update the registration.", async () => {
+  /** The registration whose payment is being confirmed and still needs a receipt attached. */
+  const [receiptFor, setReceiptFor] = useState<Registration | null>(null)
+  /** Payments confirmed with no receipt on file, from before a receipt was required. */
+  const missingReceipts = rows.filter((r) => r.payment_status !== "unpaid" && !r.agent_receipt_at).length
+
+  /** Confirms or undoes a payment. A payment with no receipt on file asks for one first. */
+  const setConfirmed = (row: Registration, value: boolean) => {
+    if (value && !row.agent_receipt_at) return setReceiptFor(row)
+    return run(`registration-${row.id}`, "Could not update the registration.", async () => {
       const result = await call(`/api/${role}/registrations/${row.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
@@ -455,6 +464,17 @@ export default function PortalDashboard({
       })
       if (result) setRows((all) => all.map((r) => (r.id === row.id ? result.registration : r)))
     })
+  }
+
+  const confirmWithReceipt = async (receipt: File) => {
+    const row = receiptFor
+    if (!row) return
+    const form = new FormData()
+    form.set("confirmed_by_tl", "true")
+    form.set("receipt", receipt)
+    const result = await call(`/api/${role}/registrations/${row.id}`, { method: "PATCH", body: form })
+    if (result) setRows((all) => all.map((r) => (r.id === row.id ? result.registration : r)))
+  }
 
   const confirmPendingAction = () => {
     const action = pendingAction
@@ -1850,6 +1870,13 @@ export default function PortalDashboard({
                   },
                   { id: "timer", label: "Payment timer", icon: Clock, hint: paymentTimer.on ? `On · ${UNPAID_WINDOW} to pay` : "Turned off", alert: !paymentTimer.on },
                   {
+                    id: "receipts",
+                    label: "Missing receipts",
+                    icon: Receipt,
+                    hint: missingReceipts ? `${missingReceipts.toLocaleString()} paid with no receipt` : "Everyone paid has one",
+                    alert: missingReceipts > 0,
+                  },
+                  {
                     id: "payment",
                     label: "Payment details",
                     icon: QrCode,
@@ -1873,6 +1900,8 @@ export default function PortalDashboard({
                     busy={busyKey === "timer"}
                     onSave={savePaymentTimer}
                   />
+                ) : settingsSection === "receipts" ? (
+                  <ReceiptRequestPanel call={call} />
                 ) : settingsSection === "payment" ? (
                   <PaymentDetailsPanel
                     audience="leaders"
@@ -2170,6 +2199,13 @@ export default function PortalDashboard({
             if (!registration) setDetail(null)
           }}
           onClose={() => setDetail(null)}
+        />
+
+        <PaymentReceiptDialog
+          person={receiptFor?.name ?? null}
+          own={!isAdmin && receiptFor !== null && isLeaderRow(receiptFor as unknown as Row)}
+          onClose={() => setReceiptFor(null)}
+          onSubmit={confirmWithReceipt}
         />
 
         <AlertDialog open={pendingAction !== null} onOpenChange={(open) => (open ? null : setPendingAction(null))}>

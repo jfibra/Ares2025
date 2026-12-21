@@ -133,7 +133,7 @@ export async function sendEmail(message: Message): Promise<MailRoute> {
 export const SITE_URL = (process.env.NEXT_PUBLIC_BASE_URL || "https://asianrealestatesummit.com").replace(/\/$/, "")
 
 /** What an email is, for the admin's email log. */
-export type EmailKind = "invitation" | "registered" | "removed" | "reminder" | "report" | "password" | "test" | "custom"
+export type EmailKind = "invitation" | "registered" | "removed" | "reminder" | "receipt" | "report" | "password" | "test" | "custom"
 
 /**
  * Adds what lets us know the email was seen: a tiny invisible image that the email app loads

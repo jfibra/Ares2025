@@ -241,17 +241,22 @@ export function PaymentCard({
 
 const receiptDateFormat = new Intl.DateTimeFormat("en-PH", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Manila" })
 
-/** After paying: the agent uploads their receipt, with an optional note, for their team leader to check. */
+/**
+ * After paying: the agent uploads their receipt, with an optional note, for their team leader to check.
+ * `paid`: the payment is already confirmed and only the receipt is missing from the records.
+ */
 export function ReceiptUpload({
   email,
   teamLeader,
   sentAt,
   onSent,
+  paid = false,
 }: {
   email: string
   teamLeader: string
   sentAt: string | null
   onSent: (sentAt: string) => void
+  paid?: boolean
 }) {
   const [file, setFile] = useState<File | null>(null)
   const [note, setNote] = useState("")
@@ -298,11 +303,12 @@ export function ReceiptUpload({
             <Check size={13} strokeWidth={3} />
           </span>
           <div className="leading-relaxed">
-            <p className="font-semibold text-green-800">Receipt sent to {leader}</p>
+            <p className="font-semibold text-green-800">{paid ? "Receipt received" : `Receipt sent to ${leader}`}</p>
             <p>
-              Sent {receiptDateFormat.format(new Date(sentAt))}. They will confirm your registration once they have checked it.
+              Sent {receiptDateFormat.format(new Date(sentAt))}.{" "}
+              {paid ? "Thank you. Your receipt is now on file." : "They will confirm your registration once they have checked it."}
             </p>
-            {!open ? (
+            {!open && !paid ? (
               <button
                 type="button"
                 onClick={() => setOpen(true)}
@@ -316,10 +322,17 @@ export function ReceiptUpload({
       ) : (
         <div className="flex gap-3">
           <Receipt size={18} className="mt-0.5 shrink-0 text-[#b8862b]" />
-          <p className="leading-relaxed">
-            <span className="font-semibold text-[#2a1458]">Already paid?</span> Upload your receipt or a screenshot of the
-            payment here so {leader} knows you have paid and can confirm your registration.
-          </p>
+          {paid ? (
+            <p className="leading-relaxed">
+              <span className="font-semibold text-[#2a1458]">We still need your receipt.</span> Your payment is confirmed, but
+              no receipt is on file. Please upload your receipt or a screenshot of the payment here.
+            </p>
+          ) : (
+            <p className="leading-relaxed">
+              <span className="font-semibold text-[#2a1458]">Already paid?</span> Upload your receipt or a screenshot of the
+              payment here so {leader} knows you have paid and can confirm your registration.
+            </p>
+          )}
         </div>
       )}
 
@@ -492,6 +505,9 @@ const RegistrationPage = ({ slots = null }: { slots?: { limit: number; left: num
   const [feeChanged, setFeeChanged] = useState(false)
   // When this agent uploaded proof of payment, if they have.
   const [receiptSentAt, setReceiptSentAt] = useState<string | null>(null)
+  /** The email of someone whose payment is confirmed but who has no receipt on file: they upload it from the first step. */
+  const [receiptOwedBy, setReceiptOwedBy] = useState<string | null>(null)
+  const [owedReceiptSentAt, setOwedReceiptSentAt] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<Notice | null>(null)
 
@@ -513,6 +529,8 @@ const RegistrationPage = ({ slots = null }: { slots?: { limit: number; left: num
     if (busy) return
     setBusy(true)
     setNotice(null)
+    setReceiptOwedBy(null)
+    setOwedReceiptSentAt(null)
     try {
       const result = await post("/api/registration/lookup")
       if (result?.success && result.status === "found") {
@@ -549,6 +567,7 @@ const RegistrationPage = ({ slots = null }: { slots?: { limit: number; left: num
         setStage("done")
       } else {
         setNotice(noticeFor(result))
+        if (result?.success && result.status === "already_registered" && result.receipt_needed === true) setReceiptOwedBy(email.trim())
       }
     } catch {
       setNotice(noticeFor({ message: "Please check your connection and try again." }))
@@ -1018,6 +1037,10 @@ const RegistrationPage = ({ slots = null }: { slots?: { limit: number; left: num
                             </Button>
                           </motion.div>
                         </form>
+                        {receiptOwedBy ? (
+                          // Outside the form above: the upload is a form of its own.
+                          <ReceiptUpload paid email={receiptOwedBy} teamLeader="" sentAt={owedReceiptSentAt} onSent={setOwedReceiptSentAt} />
+                        ) : null}
 
                         <p className="mt-8 border-t border-dashed border-[#d4a437]/60 pt-5 text-sm text-[#7a6a4a]">
                           Are you a team leader?{" "}

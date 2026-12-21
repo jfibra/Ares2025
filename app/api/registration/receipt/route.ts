@@ -17,7 +17,10 @@ const RECEIPT_TYPES: Record<string, string> = {
 }
 const fail = (message: string, status = 400) => NextResponse.json({ success: false, message }, { status })
 
-/** A registered agent sends proof that they paid their team leader. Only while the payment is still unconfirmed. */
+/**
+ * A registered agent sends proof that they paid their team leader: while the payment is still
+ * unconfirmed, or after it when no receipt is on file yet (every payment needs one).
+ */
 export async function POST(request: Request) {
   const form = await request.formData().catch(() => null)
   if (!form) return fail("Invalid request.")
@@ -41,8 +44,9 @@ export async function POST(request: Request) {
       .maybeSingle()
     if (findError) throw findError
     if (!registration) return fail("We could not find your registration. Please register first.", 404)
-    if (registration.payment_status !== "unpaid") {
-      return fail("Your team leader has already confirmed your payment, so a receipt is no longer needed.", 409)
+    const paid = registration.payment_status !== "unpaid"
+    if (paid && registration.agent_receipt_path) {
+      return fail("Your payment has already been confirmed and your receipt is on file, so another one is not needed.", 409)
     }
 
     const path = `agents/${registration.id}/${randomUUID()}.${extension}`
@@ -52,17 +56,18 @@ export async function POST(request: Request) {
     if (uploadError) throw uploadError
 
     const sentAt = new Date().toISOString()
-    const { data: saved, error: saveError } = await supabase
+    let save = supabase
       .from("registrations")
       .update({ agent_receipt_path: path, agent_receipt_note: note || null, agent_receipt_at: sentAt })
       .eq("id", registration.id)
-      .eq("payment_status", "unpaid")
-      .select("id")
-      .maybeSingle()
+    // The same check again on the save: an unpaid registration may have been confirmed (with a
+    // receipt) a moment ago, and a paid one may have just received its receipt.
+    save = paid ? save.neq("payment_status", "unpaid").is("agent_receipt_path", null) : save.eq("payment_status", "unpaid")
+    const { data: saved, error: saveError } = await save.select("id").maybeSingle()
     if (saveError || !saved) {
       await supabase.storage.from(RECEIPT_BUCKET).remove([path]) // nothing was recorded, so drop the file
       if (saveError) throw saveError
-      return fail("Your team leader has already confirmed your payment, so a receipt is no longer needed.", 409)
+      return fail("Your registration has just been updated. Please enter your email again to see where it stands.", 409)
     }
     // A newer receipt replaces the earlier one.
     if (registration.agent_receipt_path) await supabase.storage.from(RECEIPT_BUCKET).remove([registration.agent_receipt_path])
