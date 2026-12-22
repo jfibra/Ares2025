@@ -67,6 +67,8 @@ export function aresEmail({
   body,
   closing,
   signature,
+  signOff = true,
+  footerNote = "This is an automatic message about your ARES 2027 registration.",
 }: {
   thai: string
   title: string
@@ -74,6 +76,10 @@ export function aresEmail({
   body: string
   closing?: string
   signature?: { name: string; role?: string }
+  /** False leaves out the "Thank you" block, for a letter that signs itself in its body. */
+  signOff?: boolean
+  /** The small line at the very bottom. */
+  footerNote?: string
 }) {
   return `<!doctype html>
 <html lang="en">
@@ -100,7 +106,7 @@ export function aresEmail({
       </td></tr>
       <tr><td height="4" style="height:4px;font-size:0;line-height:0;${GOLD_BAR}">&nbsp;</td></tr>
       <tr><td style="padding:34px 32px 26px;background-color:#ffffff;">${body}</td></tr>
-      <tr><td style="padding:0 32px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td height="1" style="height:1px;font-size:0;line-height:0;background-color:#e3d3a8;">&nbsp;</td></tr></table></td></tr>
+      ${!signOff ? "" : `<tr><td style="padding:0 32px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td height="1" style="height:1px;font-size:0;line-height:0;background-color:#e3d3a8;">&nbsp;</td></tr></table></td></tr>
       <tr><td align="center" style="padding:22px 32px 26px;background-color:#ffffff;">
         ${
           closing
@@ -110,11 +116,11 @@ export function aresEmail({
           signature?.role ? `\n        <p style="margin:3px 0 0;font-family:${SANS};font-size:13px;line-height:1.5;color:#7a6a4a;">${escapeHtml(signature.role)}</p>` : ""
         }`
         }
-      </td></tr>
+      </td></tr>`}
       <tr><td align="center" bgcolor="#2a1458" style="padding:20px 28px;background-color:#2a1458;background-image:linear-gradient(135deg,#2a1458 0%,#1a0d3d 55%,#3a0d2a 100%);">
         ${flourish("#d4a437")}
         <p style="margin:10px 0 0;font-family:${SANS};font-size:12px;letter-spacing:3px;text-transform:uppercase;color:#f3d27a;">Asian Real Estate Summit 2027</p>
-        <p style="margin:8px 0 0;font-family:${SANS};font-size:12px;line-height:1.5;color:#c9bfe0;">This is an automatic message about your ARES 2027 registration.</p>
+        <p style="margin:8px 0 0;font-family:${SANS};font-size:12px;line-height:1.5;color:#c9bfe0;">${escapeHtml(footerNote)}</p>
       </td></tr>
       <tr><td height="6" style="height:6px;font-size:0;line-height:0;${GOLD_BAR}">&nbsp;</td></tr>
     </table>

@@ -1,9 +1,10 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
-import { Eye, EyeOff, Mail, MousePointerClick, PenLine, RefreshCw, Search, TriangleAlert } from "lucide-react"
+import { Award, Eye, EyeOff, Mail, MousePointerClick, PenLine, RefreshCw, Search, TriangleAlert } from "lucide-react"
 import EmailCompose from "@/components/email-compose"
 import { Pager, usePaged } from "@/components/pager"
+import SponsorLetterCompose from "@/components/sponsor-letter-compose"
 
 // Admin: every email the site sent, and whether the person has seen it.
 
@@ -33,6 +34,7 @@ const KIND_LABEL: Record<string, string> = {
   password: "Password reset",
   test: "Test",
   custom: "Custom email",
+  sponsor: "Sponsorship letter",
 }
 const FILTERS = [
   ["all", "All"],
@@ -76,7 +78,7 @@ export default function EmailLogPanel({ call }: { call: Call }) {
   const [filter, setFilter] = useState<Filter>("all")
   const [kind, setKind] = useState("all")
   const [search, setSearch] = useState("")
-  const [composing, setComposing] = useState(false)
+  const [composing, setComposing] = useState<"email" | "sponsor" | null>(null)
 
   const load = async () => {
     setLoading(true)
@@ -132,10 +134,19 @@ export default function EmailLogPanel({ call }: { call: Call }) {
           {!composing ? (
             <button
               type="button"
-              onClick={() => setComposing(true)}
+              onClick={() => setComposing("email")}
               className="inline-flex h-11 items-center gap-2 rounded-xl bg-[#2a1458] px-4 text-sm font-bold text-[#fbe7a1] transition-colors hover:bg-[#3a1d78]"
             >
               <PenLine size={16} /> Write an email
+            </button>
+          ) : null}
+          {!composing ? (
+            <button
+              type="button"
+              onClick={() => setComposing("sponsor")}
+              className="inline-flex h-11 items-center gap-2 rounded-xl border border-[#2a1458] bg-white px-4 text-sm font-bold text-[#2a1458] transition-colors hover:bg-[#f3ecff]"
+            >
+              <Award size={16} /> Sponsorship letter
             </button>
           ) : null}
           <button
@@ -149,7 +160,8 @@ export default function EmailLogPanel({ call }: { call: Call }) {
         </div>
       </div>
 
-      {composing ? <EmailCompose call={call} onClose={() => setComposing(false)} onSent={load} /> : null}
+      {composing === "email" ? <EmailCompose call={call} onClose={() => setComposing(null)} onSent={load} /> : null}
+      {composing === "sponsor" ? <SponsorLetterCompose call={call} onClose={() => setComposing(null)} onSent={load} /> : null}
 
       {error ? (
         <p role="alert" className="mt-4 flex items-start gap-2 rounded-xl border border-[#b3261e]/25 bg-[#b3261e]/5 px-4 py-3 text-sm font-medium text-[#9a1c15]">
@@ -243,7 +255,7 @@ export default function EmailLogPanel({ call }: { call: Call }) {
                   <span className="break-all font-semibold text-[#2a1458]">{row.email}</span>
                   <span className="min-w-0 text-[#5c4a2a]" title={row.subject}>
                     {KIND_LABEL[row.kind] ?? row.kind}
-                    {row.kind === "custom" ? <span className="block truncate text-xs text-[#7a6a4a]">{row.subject}</span> : null}
+                    {row.kind === "custom" || row.kind === "sponsor" ? <span className="block truncate text-xs text-[#7a6a4a]">{row.subject}</span> : null}
                   </span>
                   <span className="tabular-nums text-[#5c4a2a]">{when(row.sent_at)}</span>
                   <span className="flex flex-wrap items-center gap-x-2 gap-y-1">

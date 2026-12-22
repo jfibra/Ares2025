@@ -106,6 +106,24 @@ export default function AdminSponsorsPanel({ call }: { call: Call }) {
     }
   }
 
+  /** The payment was received (the logo goes on the public page), or that is undone. */
+  const setPaid = async (sponsor: Sponsor, paid: boolean) => {
+    setRemoving(sponsor.id)
+    setLoadError(null)
+    setDone(null)
+    try {
+      const result = await call("/api/admin/sponsors", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: sponsor.id, paid }) })
+      if (!result) return
+      const changed = result.sponsor as Sponsor
+      setSponsors((current) => (current ?? []).map((item) => (item.id === changed.id ? changed : item)))
+      setDone(paid ? `${changed.developer_name} is paid and now on the Sponsors page.` : `${changed.developer_name} is marked as not paid and is off the Sponsors page.`)
+    } catch (reason) {
+      setLoadError(reason instanceof Error ? reason.message : "Could not change the payment.")
+    } finally {
+      setRemoving(null)
+    }
+  }
+
   const remove = async (sponsor: Sponsor) => {
     setRemoving(sponsor.id)
     setLoadError(null)
@@ -363,7 +381,7 @@ export default function AdminSponsorsPanel({ call }: { call: Call }) {
       {/* Registered sponsors                                                 */}
       {/* ------------------------------------------------------------------ */}
       <section className={cardClass}>
-        <p className="text-xs font-semibold uppercase tracking-[0.3em] text-[#b8862b]">On the page now</p>
+        <p className="text-xs font-semibold uppercase tracking-[0.3em] text-[#b8862b]">Paid sponsors are on the page</p>
         <h2 className="mt-2 text-2xl font-black text-[#2a1458]">Registered sponsors</h2>
 
         {loadError ? <div className="mt-5">{alert(loadError)}</div> : null}
@@ -395,7 +413,12 @@ export default function AdminSponsorsPanel({ call }: { call: Call }) {
                             <img src={sponsor.logo_url} alt="" className="h-full w-full object-contain p-1.5" />
                           </span>
                           <div className="min-w-0 flex-1">
-                            <p className="break-words font-bold text-[#2a1458]">{sponsor.developer_name}</p>
+                            <p className="break-words font-bold text-[#2a1458]">
+                              {sponsor.developer_name}
+                              {sponsor.payment_status === "unpaid" ? (
+                                <span className="ml-2 inline-flex whitespace-nowrap rounded-full border border-[#d4a437]/60 bg-[#fdf3d7] px-2.5 py-0.5 align-middle text-xs font-bold text-[#6b4a12]">Waiting for payment · not on the page yet</span>
+                              ) : null}
+                            </p>
                             <p className="mt-0.5 flex flex-wrap gap-x-4 gap-y-0.5 text-sm text-[#5c4a2a]">
                               <a href={`mailto:${sponsor.contact_email}`} className="break-all text-[#0078b6] hover:underline">
                                 {sponsor.contact_email}
@@ -403,6 +426,26 @@ export default function AdminSponsorsPanel({ call }: { call: Call }) {
                               <span className="tabular-nums">{sponsor.contact_number}</span>
                             </p>
                           </div>
+                          {sponsor.payment_status === "unpaid" ? (
+                            <button
+                              type="button"
+                              disabled={removing === sponsor.id}
+                              onClick={() => setPaid(sponsor, true)}
+                              className="inline-flex h-10 items-center gap-2 rounded-xl border border-green-700 bg-green-700 px-4 text-sm font-bold text-white hover:bg-green-800 disabled:opacity-50"
+                            >
+                              {removing === sponsor.id ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />} Payment received
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={removing === sponsor.id}
+                              onClick={() => setPaid(sponsor, false)}
+                              title="Marks the sponsor as not paid and takes their logo off the Sponsors page"
+                              className="inline-flex h-10 items-center rounded-xl px-2 text-xs font-semibold text-[#7a6a4a] underline-offset-2 hover:underline disabled:opacity-50"
+                            >
+                              Undo payment
+                            </button>
+                          )}
                           {confirmRemove === sponsor.id ? (
                             <span className="flex items-center gap-2">
                               <button

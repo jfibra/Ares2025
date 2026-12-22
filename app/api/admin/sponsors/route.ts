@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server"
 import { getAdmin } from "@/lib/auth"
-import { addSponsor, countSponsors, listSponsors, removeSponsor } from "@/lib/sponsor-store"
+import { addSponsor, countSponsors, listSponsors, removeSponsor, setSponsorPaid } from "@/lib/sponsor-store"
 import { LOGO_TYPES, MAX_LOGO_BYTES, sponsorCategory } from "@/lib/sponsors"
 
 export const runtime = "nodejs"
@@ -57,6 +57,21 @@ export async function POST(request: Request) {
   } catch (error) {
     console.error("Sponsor could not be saved:", error)
     return refuse("Could not save the sponsor.", 500)
+  }
+}
+
+/** Records that a sponsor's payment was received, which puts them on the public page, or undoes it. */
+export async function PATCH(request: Request) {
+  if (!(await getAdmin())) return signedOut()
+  const body = await request.json().catch(() => null)
+  if (typeof body?.id !== "string" || !UUID.test(body.id) || typeof body?.paid !== "boolean") return refuse("Invalid request.")
+  try {
+    const sponsor = await setSponsorPaid(body.id, body.paid)
+    if (!sponsor) return refuse("That sponsor was not found. Please refresh.", 404)
+    return NextResponse.json({ success: true, sponsor })
+  } catch (error) {
+    console.error("Sponsor payment could not be changed:", error)
+    return refuse("Could not change the payment.", 500)
   }
 }
 

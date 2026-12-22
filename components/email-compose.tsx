@@ -34,7 +34,7 @@ const isValid = (address: string) => address.length <= 320 && EMAIL_PATTERN.test
  * The email itself, drawn by the same code that sends it, in a frame that grows and shrinks
  * with its content. Nothing in it can run or open: it is only to look at.
  */
-function EmailFrame({ html }: { html: string }) {
+export function EmailFrame({ html }: { html: string }) {
   const frame = useRef<HTMLIFrameElement>(null)
   const [height, setHeight] = useState(640)
 
