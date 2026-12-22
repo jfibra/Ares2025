@@ -43,7 +43,7 @@ const COPY = {
   },
   guests: {
     heading: "Registered guests",
-    intro: "Guests who registered through the guest link, or whom you registered. A guest who came through a team leader's own guest link, or the link of one of their agents, is handled by that team leader: they take the payment and confirm it, like one of their own agents. Any other guest pays you directly, unless you put them on a team under \"Handled by\".",
+    intro: "Guests who registered through the guest link, or whom you registered. A guest who came through a team leader's own guest link, or the link of one of their agents, is handled by that team leader: they take the payment and confirm it, like one of their own agents. Any other guest pays you directly, unless you put them on a team under \"Handled by\". A guest is marked as an LR agent when their email is in the LR records; if an LR agent registered with another email, change the mark under \"LR agent?\".",
     column: "LR agent?",
     handler: "Handled by",
     empty: "No guest has registered yet. Share the guest registration link above.",
@@ -63,6 +63,7 @@ export default function AdminManagedAgents({
   inviters = [],
   leaders = [],
   onAssign,
+  onGuestType,
 }: {
   /** "guests" lists special registrations and shows whether each guest is in the LR records. */
   variant?: keyof typeof COPY
@@ -86,6 +87,8 @@ export default function AdminManagedAgents({
   leaders?: TeamLeader[]
   /** Hand the guest or agent to a team leader, or a guest back to the admin (null). */
   onAssign?: (agent: Registration, teamLeaderId: number | null) => void
+  /** Guests only: correct whether the guest is an LR agent, for one who registered with an email that is not in the LR records. */
+  onGuestType?: (agent: Registration, guestType: "lr_agent" | "non_lr") => void
 }) {
   /** The team leader or agent whose guest link a guest registered through, by name. */
   const invitedBy = (agent: Registration) =>
@@ -206,13 +209,33 @@ export default function AdminManagedAgents({
                           agent.team_leader_name || "—"
                         ) : (
                           <>
-                          <span
-                            className={`inline-flex whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-semibold ${
-                              agent.guest_type === "lr_agent" ? "border-green-200 bg-green-50 text-green-800" : "border-violet-200 bg-violet-50 text-violet-800"
-                            }`}
-                          >
-                            {agent.guest_type === "lr_agent" ? "Yes · LR agent" : "No · not in LR"}
-                          </span>
+                          {onGuestType ? (
+                            <>
+                              <label htmlFor={`guest-lr-${agent.id}`} className="sr-only">
+                                Is {agent.name} an LR agent
+                              </label>
+                              <select
+                                id={`guest-lr-${agent.id}`}
+                                value={agent.guest_type === "lr_agent" ? "lr_agent" : "non_lr"}
+                                onChange={(e) => onGuestType(agent, e.target.value === "lr_agent" ? "lr_agent" : "non_lr")}
+                                disabled={busy}
+                                className={`h-8 rounded-full border px-2 text-xs font-semibold outline-none focus:border-[#c9972f] disabled:cursor-not-allowed ${
+                                  agent.guest_type === "lr_agent" ? "border-green-200 bg-green-50 text-green-800" : "border-violet-200 bg-violet-50 text-violet-800"
+                                }`}
+                              >
+                                <option value="lr_agent">Yes · LR agent</option>
+                                <option value="non_lr">No · not in LR</option>
+                              </select>
+                            </>
+                          ) : (
+                            <span
+                              className={`inline-flex whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-semibold ${
+                                agent.guest_type === "lr_agent" ? "border-green-200 bg-green-50 text-green-800" : "border-violet-200 bg-violet-50 text-violet-800"
+                              }`}
+                            >
+                              {agent.guest_type === "lr_agent" ? "Yes · LR agent" : "No · not in LR"}
+                            </span>
+                          )}
                           {invitedBy(agent) ? <p className="mt-1.5 max-w-[12rem] whitespace-normal text-xs text-[#7a6a4a]">Guest of {invitedBy(agent)}</p> : null}
                           </>
                         )}

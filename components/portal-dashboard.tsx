@@ -561,6 +561,17 @@ export default function PortalDashboard({
       if (result) setRows((all) => all.map((r) => (r.id === row.id ? { ...r, ...result.registration } : r)))
     })
 
+  /** Admin: correct whether a guest is an LR agent, for one who registered with an email that is not in the LR records. */
+  const markGuestType = (row: Registration, guestType: "lr_agent" | "non_lr") =>
+    run(`registration-${row.id}`, "Could not change the LR agent mark.", async () => {
+      const result = await call(`/api/admin/registrations/${row.id}/guest-type`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ guest_type: guestType }),
+      })
+      if (result) setRows((all) => all.map((r) => (r.id === row.id ? { ...r, ...result.registration } : r)))
+    })
+
   /** Team leader: save the Facebook link agents use to contact them. Throws so the form can show the reason. */
   const saveFacebookUrl = async (value: string) => {
     const result = await call("/api/tl/facebook", {
@@ -1840,6 +1851,7 @@ export default function PortalDashboard({
                 inviters={rows}
                 leaders={leaders}
                 onAssign={assignGuest}
+                onGuestType={markGuestType}
                 agents={guests}
                 fee={fee}
                 busyKey={busyKey}
